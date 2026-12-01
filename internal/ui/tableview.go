@@ -10,6 +10,8 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/Ben-guanzhi/bindings/tui"
+
 	"github.com/LinPr/sqltui/internal/data"
 	"github.com/LinPr/sqltui/internal/theme"
 )
@@ -861,84 +863,13 @@ func autoExpand(nat, fitted []int) bool {
 	return false
 }
 
-// fitWidths shrinks the widths in nat so their sum fits in avail cells,
-// reducing the widest columns first, never below 1. When everything already
-// fits, nat is returned unchanged (copied).
-func fitWidths(nat []int, avail int) []int {
-	out := make([]int, len(nat))
-	copy(out, nat)
-	total := 0
-	maxW := 0
-	for _, w := range out {
-		total += w
-		if w > maxW {
-			maxW = w
-		}
-	}
-	if total <= avail || len(out) == 0 {
-		return out
-	}
-	if avail < len(out) {
-		for i := range out {
-			out[i] = 1
-		}
-		return out
-	}
-	// Find the largest level L such that sum(min(w, L)) <= avail; capping at
-	// L trims the widest columns first.
-	sumCap := func(l int) int {
-		s := 0
-		for _, w := range out {
-			s += min(w, l)
-		}
-		return s
-	}
-	lo, hi := 1, maxW
-	for lo < hi {
-		mid := (lo + hi + 1) / 2
-		if sumCap(mid) <= avail {
-			lo = mid
-		} else {
-			hi = mid - 1
-		}
-	}
-	level := lo
-	extra := avail - sumCap(level)
-	for i := range out {
-		if out[i] > level {
-			out[i] = level
-			if extra > 0 {
-				out[i]++
-				extra--
-			}
-		}
-	}
-	return out
-}
+// fitWidths 是 L3 TUI 绑定的薄转发：宽度收敛是纯函数，属于渲染映射，
+// 不再在 product 内重复实现（bindings/README-layer.md）。
+func fitWidths(nat []int, avail int) []int { return tui.FitWidths(nat, avail) }
 
-// visibleColumns returns the column indices and widths that fit in avail
-// cells starting at colOff, with a single-space separator between columns.
-// At least one column is always returned.
+// visibleColumns 同样是纯渲染计算，转发到 L3 TUI 绑定。
 func visibleColumns(nat []int, colOff, avail int) (cols, widths []int) {
-	colOff = clamp(colOff, 0, max(0, len(nat)-1))
-	used := 0
-	for c := colOff; c < len(nat); c++ {
-		need := nat[c]
-		if len(cols) > 0 {
-			need++ // separator
-		}
-		if used+need > avail && len(cols) > 0 {
-			break
-		}
-		w := nat[c]
-		if used+need > avail { // first column wider than the viewport
-			w = avail
-		}
-		cols = append(cols, c)
-		widths = append(widths, w)
-		used += need
-	}
-	return cols, widths
+	return tui.VisibleColumns(nat, colOff, avail)
 }
 
 // scrollColIntoView returns the new colOff such that column cursor is fully
@@ -967,53 +898,14 @@ func scrollColIntoView(nat []int, colOff, cursor, avail int) int {
 
 func padCell(s string, w int) string { return padCellOpts(s, w, false) }
 
-func padCellOpts(s string, w int, noEllipsis bool) string {
-	s = strings.ReplaceAll(s, "\r\n", "\n")
-	s = strings.ReplaceAll(s, "\n", "␤")
-	s = strings.ReplaceAll(s, "\r", "␤")
-	s = strings.ReplaceAll(s, "\t", " ")
-	if ansi.StringWidth(s) > w {
-		indicator := "…"
-		if noEllipsis {
-			indicator = ""
-		}
-		s = ansi.Truncate(s, w, indicator)
-	}
-	if pad := w - ansi.StringWidth(s); pad > 0 {
-		s += strings.Repeat(" ", pad)
-	}
-	return s
-}
+// 单元格/行/左填充与区间收敛都是纯展示逻辑，转发到 L3 TUI 绑定。
+func padCellOpts(s string, w int, noEllipsis bool) string { return tui.PadCell(s, w, noEllipsis) }
 
-func padLine(s string, w int) string {
-	if ansi.StringWidth(s) > w {
-		return ansi.Truncate(s, w, "…")
-	}
-	if pad := w - ansi.StringWidth(s); pad > 0 {
-		return s + strings.Repeat(" ", pad)
-	}
-	return s
-}
+func padLine(s string, w int) string { return tui.PadLine(s, w) }
 
-func padLeft(s string, w int) string {
-	if len(s) >= w {
-		return s
-	}
-	return strings.Repeat(" ", w-len(s)) + s
-}
+func padLeft(s string, w int) string { return tui.PadLeft(s, w) }
 
-func clamp(v, lo, hi int) int {
-	if hi < lo {
-		return lo
-	}
-	if v < lo {
-		return lo
-	}
-	if v > hi {
-		return hi
-	}
-	return v
-}
+func clamp(v, lo, hi int) int { return tui.Clamp(v, lo, hi) }
 
 // formatTimeRange formats a minute count into a human-readable time range string.
 func formatTimeRange(minutes int) string {
