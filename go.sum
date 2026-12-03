@@ -18,6 +18,8 @@ github.com/AzureAD/microsoft-authentication-library-for-go v1.8.0 h1:Nljr4q1GRA/
 github.com/AzureAD/microsoft-authentication-library-for-go v1.8.0/go.mod h1:Y33QHnf0FfdVewFFISOGe20mkZbxX4H839o955/PoeI=
 github.com/Ben-guanzhi/bindings v0.1.0 h1:PAZYkTg5YW6cufil8XFar9PogClDQeNDRpGi8r7bvTI=
 github.com/Ben-guanzhi/bindings v0.1.0/go.mod h1:WaWp1/obz325LoCuGVYBCA2MoQXVgCbPQcZ7XxlGe8A=
+github.com/Ben-guanzhi/bindings v0.6.0 h1:CLg/7YukbICPwTKjXM6qf4g2FRm3gXua65COFAZMcHc=
+github.com/Ben-guanzhi/bindings v0.6.0/go.mod h1:WaWp1/obz325LoCuGVYBCA2MoQXVgCbPQcZ7XxlGe8A=
 github.com/Ben-guanzhi/dbcore v0.18.4 h1:bPL794HqvwX+3OSsOT3C5mzvP5X2Bl8vCx1FWfN7fBg=
 github.com/Ben-guanzhi/dbcore v0.18.4/go.mod h1:maIZ2bRSshI6phLBCfmgnMYkEK+OiVn8YYQIINAUBA0=
 github.com/DATA-DOG/go-sqlmock v1.5.2 h1:OcvFkGmslmlZibjAjaHm3L//6LiuBgolP7OputlJIzU=
