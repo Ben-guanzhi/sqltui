@@ -6,7 +6,7 @@ require (
 	charm.land/bubbletea/v2 v2.0.8
 	charm.land/lipgloss/v2 v2.0.5
 	github.com/Ben-guanzhi/bindings v0.6.0
-	github.com/Ben-guanzhi/dbcore v0.18.4
+	github.com/Ben-guanzhi/dbcore v0.21.0
 	github.com/alicebob/miniredis/v2 v2.40.0
 	github.com/charmbracelet/x/ansi v0.12.0
 	github.com/go-sql-driver/mysql v1.10.2

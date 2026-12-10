@@ -20,6 +20,8 @@ github.com/Ben-guanzhi/bindings v0.6.0 h1:CLg/7YukbICPwTKjXM6qf4g2FRm3gXua65COFA
 github.com/Ben-guanzhi/bindings v0.6.0/go.mod h1:WaWp1/obz325LoCuGVYBCA2MoQXVgCbPQcZ7XxlGe8A=
 github.com/Ben-guanzhi/dbcore v0.18.4 h1:bPL794HqvwX+3OSsOT3C5mzvP5X2Bl8vCx1FWfN7fBg=
 github.com/Ben-guanzhi/dbcore v0.18.4/go.mod h1:maIZ2bRSshI6phLBCfmgnMYkEK+OiVn8YYQIINAUBA0=
+github.com/Ben-guanzhi/dbcore v0.21.0 h1:ss/mM8Jc/sq13iIdhd+tF/H9oVhyY7+KI+Cnxuo8VbQ=
+github.com/Ben-guanzhi/dbcore v0.21.0/go.mod h1:3rDtY6UcrNsNBUzwXAwnm9dBqUvcJUzaGmKDfhwyK7U=
 github.com/DATA-DOG/go-sqlmock v1.5.2 h1:OcvFkGmslmlZibjAjaHm3L//6LiuBgolP7OputlJIzU=
 github.com/DATA-DOG/go-sqlmock v1.5.2/go.mod h1:88MAG/4G7SMwSE3CeA0ZKzrT5CiOU3OJ+JlNzwDqpNU=
 github.com/alecthomas/assert/v2 v2.11.0 h1:2Q9r3ki8+JYXvGsDyBXwH3LcJ+WK5D0gc5E8vS6K3D0=
