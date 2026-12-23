@@ -1,8 +1,10 @@
 package cmd
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -111,10 +113,104 @@ func init() {
 		"maximum rows loaded from an oversized source (its preview window)")
 }
 
+type structuredError struct {
+	Code      string `json:"code"`
+	ExitCode  int    `json:"exit_code"`
+	Hint      string `json:"hint"`
+	Retryable bool   `json:"retryable"`
+	Message   string `json:"message"`
+}
+
+func errorJSONRequested() bool {
+	for i, a := range os.Args[1:] {
+		if a == "--format=json" {
+			return true
+		}
+		if a == "--format" && i+1 < len(os.Args)-1 {
+			return strings.EqualFold(os.Args[i+2], "json")
+		}
+		if a == "--format=ndjson" || a == "--format=csv" {
+			// 非 json 结果格式不要求结构化错误。
+			continue
+		}
+	}
+	return false
+}
+
+func splitErrorCode(msg string) (code, body string) {
+	if hasErrorCodePrefix(msg) {
+		end := strings.IndexByte(msg, ']')
+		code = msg[1:end]
+		body = strings.TrimSpace(msg[end+1:])
+		return code, body
+	}
+	return "ERROR", msg
+}
+
+func errorHintAndRetry(code string) (string, bool) {
+	switch code {
+	case "MISSING_ENV":
+		return "设置 SQLTUI_DSN_<ENGINE> 环境变量后重试", false
+	case "DRIVER_MISSING":
+		return "安装对应插件或重新构建后重试", false
+	case "CONNECT_REFUSED":
+		return "检查数据库服务与网络，可原样重试 1 次", true
+	case "AUTH_FAILED":
+		return "检查环境变量中的账号密码", false
+	case "SQL_REJECTED":
+		return "改写为只读 SQL 后重试", false
+	case "UNKNOWN_TABLE":
+		return "先执行 sqltui schema 确认表名", false
+	case "TIMEOUT":
+		return "检查连接或缩小查询范围", false
+	case "USAGE", "NO_TTY":
+		return "检查命令行参数；非交互环境请改用 query/schema", false
+	case "QUERY_FAILED":
+		return "修正 SQL 语法或权限后重试", false
+	case "PLUGIN_UNTRUSTED":
+		return "使用受信插件清单中的官方插件", false
+	case "TOO_MANY_COLUMNS", "CELL_TOO_LARGE":
+		return "缩小查询列数或单元格大小（--max-columns / --max-cell-bytes）", false
+	default:
+		return "查看错误信息并修正", false
+	}
+}
+
+func emitStructuredError(err error, exitCode int) {
+	code, body := splitErrorCode(err.Error())
+	if exitCode == 1 && !hasErrorCodePrefix(err.Error()) {
+		code = "USAGE"
+	}
+	hint, retry := errorHintAndRetry(code)
+	payload := structuredError{Code: code, ExitCode: exitCode, Hint: hint, Retryable: retry, Message: body}
+	enc := json.NewEncoder(os.Stderr)
+	enc.SetEscapeHTML(false)
+	if encErr := enc.Encode(payload); encErr != nil {
+		fmt.Fprintln(os.Stderr, err.Error())
+	}
+}
+
 // Execute runs the CLI.
 func Execute() {
+	initConsoleUTF8()
 	if err := rootCmd.Execute(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		if errorJSONRequested() {
+			if ee, ok := err.(*exitError); ok {
+				emitStructuredError(ee, ee.code)
+				os.Exit(ee.code)
+			}
+			emitStructuredError(err, 1)
+			os.Exit(1)
+		}
+		if ee, ok := err.(*exitError); ok {
+			fmt.Fprintln(os.Stderr, ee.msg)
+			os.Exit(ee.code)
+		}
+		msg := err.Error()
+		if !hasErrorCodePrefix(msg) {
+			msg = "[ERROR] " + msg
+		}
+		fmt.Fprintln(os.Stderr, msg)
 		os.Exit(1)
 	}
 }

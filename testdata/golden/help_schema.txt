@@ -1,0 +1,16 @@
+﻿List tables or inspect one table's columns (read-only)
+
+Usage:
+  sqltui schema [flags]
+
+Flags:
+      --allow-plaintext-secret   allow deprecated --dsn with a plaintext password
+      --connect-timeout string   connection timeout, e.g. 10s (or SQLTUI_CONNECT_TIMEOUT)
+      --driver sqltui engines    engine id from sqltui engines (mysql, postgres, sqlserver, oracle, sqlite)
+      --dsn string               deprecated: connection string; use SQLTUI_DSN_<ENGINE> instead
+      --engine string            alias for --driver
+  -h, --help                     help for schema
+      --query-timeout string     query timeout, e.g. 30s (or SQLTUI_QUERY_TIMEOUT)
+      --sample                   include the first 3 rows of the table
+      --sqlite string            SQLite database file (with --driver sqlite)
+      --table string             table name to inspect

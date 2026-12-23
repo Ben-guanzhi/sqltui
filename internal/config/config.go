@@ -6,8 +6,12 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/LinPr/sqltui/internal/redact"
 )
 
 // homeDir resolves the user's home directory portably: os.UserHomeDir covers
@@ -121,6 +125,9 @@ func init() {
 
 	if err := SetDefaultConfig(); err != nil {
 		log.Fatal(err)
+	}
+	if engines := PlaintextPasswordEngines(); len(engines) > 0 {
+		log.Printf("config: 检测到配置文件中存在明文密码（%s），请迁移到 SQLTUI_DSN_<ENGINE> 或 SQLTUI_DSN_FILE；PowerShell: sqltui config init --force", strings.Join(engines, ","))
 	}
 }
 
@@ -252,6 +259,14 @@ func WriteMysqlConfig(mysqlConfig *MysqlConfig) error {
 	return WriteSection(getMysql, setMysql, mysqlConfig)
 }
 
+func ReadSqliteConfig() (*SqliteConfig, error) {
+	return ReadSection(getSqlite, setSqlite, defaultSqlite)
+}
+
+func WriteSqliteConfig(sqliteConfig *SqliteConfig) error {
+	return WriteSection(getSqlite, setSqlite, sqliteConfig)
+}
+
 func ReadRedisConfig() (*RedisConfig, error) {
 	return ReadSection(getRedis, setRedis, defaultRedis)
 }
@@ -352,8 +367,8 @@ func SetDefaultConfig() error {
 
 	if _, err := os.Stat(ConfigFile); err != nil {
 		if os.IsNotExist(err) {
-			log.Println("config file not found, creating default", ConfigFile)
-			return writeSqlConfig(defaultSqlConfig())
+			log.Println("config file not found, creating password-free template", ConfigFile)
+			return WriteTemplate(ConfigFile, true)
 		}
 		return err
 	}
@@ -361,6 +376,83 @@ func SetDefaultConfig() error {
 	// tighten the permissions of a pre-existing config file, since it
 	// stores database passwords in plaintext
 	return os.Chmod(ConfigFile, 0600)
+}
+
+// TemplateYAML returns a config template that deliberately omits every
+// password field. Credentials belong in SQLTUI_DSN_<ENGINE> or SQLTUI_DSN_FILE.
+func TemplateYAML() ([]byte, error) {
+	c := defaultSqlConfig()
+	root := map[string]any{
+		"mysql": map[string]any{
+			"userName": c.Mysql.UserName, "host": c.Mysql.Host,
+			"port": c.Mysql.Port, "dbName": c.Mysql.DbName,
+		},
+		"redis": map[string]any{
+			"userName": "", "host": c.Redis.Host, "port": c.Redis.Port, "rdbNum": c.Redis.RdbNum,
+		},
+		"sqlite":      map[string]any{"filePath": c.Sqlite.FilePath},
+		"postgres":    map[string]any{"userName": c.Postgres.UserName, "host": c.Postgres.Host, "port": c.Postgres.Port, "dbName": c.Postgres.DbName, "sslMode": c.Postgres.SslMode},
+		"sqlserver":   map[string]any{"userName": c.SqlServer.UserName, "host": c.SqlServer.Host, "port": c.SqlServer.Port, "dbName": c.SqlServer.DbName},
+		"oracle":      map[string]any{"userName": c.Oracle.UserName, "host": c.Oracle.Host, "port": c.Oracle.Port, "dbName": c.Oracle.DbName},
+		"openobserve": map[string]any{"host": "localhost", "port": "5080", "org": "default"},
+		"ui":          c.UI,
+	}
+	return yaml.Marshal(root)
+}
+
+// WriteTemplate writes the password-free template. Existing files require
+// force=true so a user's configuration is never silently destroyed.
+func WriteTemplate(path string, force bool) error {
+	if !force {
+		if _, err := os.Stat(path); err == nil {
+			return fmt.Errorf("配置文件已存在: %s（如需覆盖请加 --force）", path)
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+	}
+	data, err := TemplateYAML()
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(path, data, 0600)
+}
+
+// PlaintextPasswordEngines reports which config sections currently contain a
+// non-empty password. It returns engine names only, never password values.
+func PlaintextPasswordEngines() []string {
+	raw, err := os.ReadFile(ConfigFile)
+	if err != nil {
+		return nil
+	}
+	var cfg SqlConfig
+	if err := yaml.Unmarshal(raw, &cfg); err != nil {
+		return nil
+	}
+	var out []string
+	check := func(name, pass string) {
+		if strings.TrimSpace(pass) != "" {
+			out = append(out, name)
+		}
+	}
+	if cfg.Mysql != nil {
+		check("mysql", cfg.Mysql.Password)
+	}
+	if cfg.Redis != nil {
+		check("redis", cfg.Redis.Password)
+	}
+	if cfg.Postgres != nil {
+		check("postgres", cfg.Postgres.Password)
+	}
+	if cfg.SqlServer != nil {
+		check("sqlserver", cfg.SqlServer.Password)
+	}
+	if cfg.Oracle != nil {
+		check("oracle", cfg.Oracle.Password)
+	}
+	if cfg.OpenObserve != nil {
+		check("openobserve", cfg.OpenObserve.Password)
+	}
+	return out
 }
 
 // readConfig migrates any legacy JSON config, then reads and parses the YAML
@@ -451,7 +543,7 @@ func SetDefaultLog() error {
 		return err
 	}
 
-	log.SetOutput(file)
+	log.SetOutput(redact.NewRedactingWriter(file))
 	return nil
 }
 
@@ -459,7 +551,11 @@ func SetDefaultLog() error {
 // A file that does not parse aborts the write instead of being silently
 // replaced: Unmarshal leaves cfg zero for the sections it could not read,
 // and writing that back would wipe every stored credential.
+var configMu sync.Mutex
+
 func updateSection(fn func(*SqlConfig)) error {
+	configMu.Lock()
+	defer configMu.Unlock()
 	var cfg SqlConfig
 	data, err := os.ReadFile(ConfigFile)
 	if err == nil {

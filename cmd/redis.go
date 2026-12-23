@@ -22,6 +22,9 @@ hints and completion), showing results as pretty JSON.`,
   sqltui redis`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if err := requireTTY("sqltui 非交互命令（如 sqltui engines / query / schema）"); err != nil {
+			return err
+		}
 		return dbmode.Run(dbmode.KindRedis)
 	},
 }

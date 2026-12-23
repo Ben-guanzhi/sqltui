@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 
 	"github.com/LinPr/sqltui/internal/db"
 	"github.com/LinPr/sqltui/internal/db/pluginbe"
@@ -46,6 +47,9 @@ func dialHook(kind string, ctx context.Context, v map[string]string) (db.Backend
 	if exe, err := os.Executable(); err == nil {
 		exePath := pluginExe(filepath.Dir(exe), kind)
 		if _, err := os.Stat(exePath); err == nil {
+			if err := verifyPluginIfManifest(exePath); err != nil {
+				return nil, nil, err
+			}
 			spec := pluginbe.ConnSpec{
 				Kind:     kind,
 				Host:     v[fkHost],
@@ -77,6 +81,49 @@ func dialHook(kind string, ctx context.Context, v map[string]string) (db.Backend
 	return nil, nil, fmt.Errorf("%s is not available — %s", kind, note)
 }
 
+var warnedUnpinned sync.Map
+
+func warnUnpinnedOnce(exePath string) {
+	if _, loaded := warnedUnpinned.LoadOrStore(exePath, true); !loaded {
+		fmt.Fprintf(os.Stderr, "[UNPINNED_PLUGIN] 插件未登记哈希，继续加载但建议登记到 sqltui-plugins.sha256: %s\n", filepath.Base(exePath))
+	}
+}
+
+// verifyPluginIfManifest pins plugins when sqltui-plugins.sha256 is deployed.
+// Unpinned plugins get a first-use warning and still load; only a registered
+// hash mismatch is rejected.
+func verifyPluginIfManifest(exePath string) error {
+	manifest := filepath.Join(filepath.Dir(exePath), "sqltui-plugins.sha256")
+	if _, err := os.Stat(manifest); err != nil {
+		warnUnpinnedOnce(exePath)
+		return nil
+	}
+	m, err := pluginbe.LoadPluginManifest(manifest)
+	if err != nil {
+		warnUnpinnedOnce(exePath)
+		return nil
+	}
+	if _, ok := m[filepath.Base(exePath)]; !ok {
+		warnUnpinnedOnce(exePath)
+		return nil
+	}
+	before, err := os.Stat(exePath)
+	if err != nil {
+		return err
+	}
+	if err := pluginbe.VerifyPluginHash(exePath, manifest); err != nil {
+		return err
+	}
+	after, err := os.Stat(exePath)
+	if err != nil {
+		return fmt.Errorf("PLUGIN_UNTRUSTED: 插件校验后不可访问: %w", err)
+	}
+	if before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) {
+		return fmt.Errorf("PLUGIN_UNTRUSTED: 插件在校验期间发生变化")
+	}
+	return nil
+}
+
 func pluginSuffix() string {
 	if runtime.GOOS == "windows" {
 		return ".exe"
@@ -86,6 +133,33 @@ func pluginSuffix() string {
 
 // extraMissing reports the note for kind, for the form to show before dialing.
 func extraMissing(kind string) string { return extraLabels[kind] }
+
+// ExtraEngineAvailable reports whether a non-built-in engine has a dialer:
+// either a process plugin beside the executable or an in-process dialer from
+// the extra_engines build. It returns a machine-readable reason when absent.
+func ExtraEngineAvailable(kind string) (bool, string) {
+	kind = strings.ToLower(strings.TrimSpace(kind))
+	if exe, err := os.Executable(); err == nil {
+		if _, err := os.Stat(pluginExe(filepath.Dir(exe), kind)); err == nil {
+			return true, ""
+		}
+	}
+	if _, ok := extraDialers[kind]; ok {
+		return true, ""
+	}
+	return false, "plugin_missing"
+}
+
+// DialExtraEngine dials a non-built-in engine using the same routing as the
+// interactive connection form (process plugin first, then in-process dialer).
+func DialExtraEngine(ctx context.Context, kind string, v map[string]string) (db.Backend, db.KVBackend, error) {
+	return dialHook(strings.ToLower(strings.TrimSpace(kind)), ctx, v)
+}
+
+// ExtraPluginName returns the plugin executable filename for kind.
+func ExtraPluginName(kind string) string {
+	return pluginPrefix + strings.ToLower(strings.TrimSpace(kind)) + pluginSuffix()
+}
 
 // PluginKinds lists the plugin engine kinds found beside the executable, so
 // the form can offer them without hard-coding a list (波 100: discovery).

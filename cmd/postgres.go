@@ -26,6 +26,9 @@ live connection (non-query statements report rows affected).`,
   sqltui pg`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if err := requireTTY("sqltui query --driver postgres --sql \"SELECT 1\""); err != nil {
+			return err
+		}
 		return dbmode.Run(dbmode.KindPostgres)
 	},
 }

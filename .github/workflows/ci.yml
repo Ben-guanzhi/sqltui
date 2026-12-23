@@ -74,6 +74,9 @@ jobs:
           fi
           exit "$rc"
 
+      - name: golden contract gate
+        run: go test ./cmd -run TestGolden -count=1 -v
+
       # PR-only: --new-from-rev needs github.base_ref, which is empty on push,
       # so the lint diff would resolve to the bogus rev "origin/".
       - name: install golangci-lint

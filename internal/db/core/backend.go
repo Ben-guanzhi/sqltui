@@ -26,7 +26,15 @@ import (
 // QueryTimeout bounds every statement. Unbounded statements would hang the UI
 // forever on a wedged server or network (same value every sqltui backend used
 // before the kernel migration).
-const QueryTimeout = 30 * time.Second
+var QueryTimeout = 30 * time.Second
+
+// SetQueryTimeout overrides the statement timeout for this process (CLI
+// --query-timeout / SQLTUI_QUERY_TIMEOUT).
+func SetQueryTimeout(d time.Duration) {
+	if d > 0 {
+		QueryTimeout = d
+	}
+}
 
 // Options carries the per-engine presentation semantics injected by the thin
 // engine wrappers.

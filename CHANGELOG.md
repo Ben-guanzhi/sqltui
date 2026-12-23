@@ -1,4 +1,4 @@
-# Changelog
+﻿# Changelog
 
 All notable changes to this project will be documented in this file.
 
@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- --dsn deprecated with [INSECURE_DSN] warning and explicit --allow-plaintext-secret; plugin pinning warns [UNPINNED_PLUGIN] for unregistered plugins
+- sqltui doctor, configurable timeouts, non-TTY fast fail, --sql-file, --readonly, --format ndjson|csv, structured error JSON
+- P3: local-only plugin install --from, per-engine quickstart, opt-in redacted query history (SQLTUI_HISTORY=on)
+- `sqltui probe --format json`: engines + credential env presence (set/missing only) in one call
+- `sqltui config init`: generates a password-free config template; `SQLTUI_DSN_FILE` (0600) credential file support
+- `internal/redact`: DSN/secret redaction package wired into the application log writer
+- Plugin SHA-256 manifest verification (`sqltui-plugins.sha256`) with `PLUGIN_UNTRUSTED` rejection
 - Bubbletea-based TUI database client
 - Multi-engine support: MySQL, PostgreSQL, SQLite, SQL Server, Oracle, Redis
 - OpenObserve (OOBE) log backend integration
@@ -39,3 +46,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Multi-pane navigation
 - Theme system
 - Config file persistence
+

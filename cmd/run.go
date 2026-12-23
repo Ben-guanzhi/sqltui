@@ -110,6 +110,9 @@ func readPagedPreview(arg string, src *reader.Source, format reader.Format, r re
 
 // runFileMode loads the given files and starts the viewer UI.
 func runFileMode(paths []string) error {
+	if err := requireTTY("sqltui query --driver <kind> --sql \"...\" 或 sqltui schema --driver <kind>"); err != nil {
+		return err
+	}
 	if len(paths) == 0 && len(flags.multiparts) == 0 {
 		return fmt.Errorf("no input files; see --help")
 	}

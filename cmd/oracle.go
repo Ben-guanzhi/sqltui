@@ -22,6 +22,9 @@ against the live connection (non-query statements report rows affected).`,
   sqltui oracle`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if err := requireTTY("sqltui query --driver oracle --sql \"SELECT 1\""); err != nil {
+			return err
+		}
 		return dbmode.Run(dbmode.KindOracle)
 	},
 }

@@ -1,0 +1,9 @@
+﻿| id | kind | available | reason |
+|---|---|---|---|
+| mysql | sql | true | - |
+| postgres | sql | true | - |
+| sqlserver | sql | true | - |
+| oracle | sql | false | driver_missing |
+| sqlite | sql | true | - |
+| redis | kv | false | plugin_missing |
+| openobserve | http | true | - |

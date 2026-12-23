@@ -1,0 +1,8 @@
+﻿检查环境变量、插件、配置权限与 DSN 格式（不输出凭据值）
+
+Usage:
+  sqltui doctor [flags]
+
+Flags:
+      --format string   output format: text or json (default "text")
+  -h, --help            help for doctor

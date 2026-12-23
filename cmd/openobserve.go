@@ -21,6 +21,9 @@ After connecting, the schema browser lists the available streams.`,
   sqltui openobserve`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if err := requireTTY("sqltui 非交互命令（如 sqltui engines / query / schema）"); err != nil {
+			return err
+		}
 		return dbmode.Run(dbmode.KindOpenObserve)
 	},
 }

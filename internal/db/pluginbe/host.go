@@ -10,11 +10,13 @@ package pluginbe
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os/exec"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -71,7 +73,8 @@ func Dial(ctx context.Context, exe string, spec ConnSpec) (*Backend, error) {
 	if err != nil {
 		return nil, err
 	}
-	cmd.Stderr = nil
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("start plugin: %w", err)
 	}
@@ -105,15 +108,18 @@ func Dial(ctx context.Context, exe string, spec ConnSpec) (*Backend, error) {
 	case r := <-ch:
 		if r.err != nil {
 			_ = b.kill()
+			if detail := strings.TrimSpace(stderr.String()); detail != "" {
+				return nil, fmt.Errorf("%s", flattenStderr(detail))
+			}
 			return nil, fmt.Errorf("plugin banner: %w", r.err)
 		}
 		ban = r.banner
-	case <-time.After(10 * time.Second):
+	case <-time.After(15 * time.Second):
 		_ = b.kill()
-		return nil, fmt.Errorf("plugin banner timeout (no banner in 10s)")
+		return nil, fmt.Errorf("plugin banner timeout (no banner in 15s)%s", stderrDetail(stderr.String()))
 	case <-ctx.Done():
 		_ = b.kill()
-		return nil, ctx.Err()
+		return nil, fmt.Errorf("%w%s", ctx.Err(), stderrDetail(stderr.String()))
 	}
 	if ban.Proto != pluginwire.ProtocolName || ban.Version != pluginwire.ProtocolVersion {
 		_ = b.kill()
@@ -290,6 +296,26 @@ func (b *Backend) kill() error {
 		_ = b.cmd.Process.Kill()
 	}
 	return b.cmd.Wait()
+}
+
+// flattenStderr turns the plugin's own startup error (for example a failed
+// database connection) into a single-line message.
+func flattenStderr(s string) string {
+	if len(s) > 800 {
+		s = s[:800] + "..."
+	}
+	s = strings.ReplaceAll(s, "\r", " ")
+	s = strings.ReplaceAll(s, "\n", " | ")
+	return s
+}
+
+// stderrDetail surfaces the plugin's own startup error for timeout paths.
+func stderrDetail(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	return " — plugin stderr: " + flattenStderr(s)
 }
 
 func mustJSON(v any) string {
