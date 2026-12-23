@@ -1,0 +1,11 @@
+{
+  "schema_version": "1",
+  "generated_at": "2026-12-23",
+  "packages": {
+    "internal/readonly": 85.0,
+    "internal/db": 70.0,
+    "cmd": 55.0
+  },
+  "overall": 55.0,
+  "threshold": 50.0
+}

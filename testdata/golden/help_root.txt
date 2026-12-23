@@ -41,24 +41,32 @@ Examples:
   sqltui mysql
 
 Available Commands:
-  completion  Generate the autocompletion script for the specified shell
-  config      配置管理
-  doctor      检查环境变量、插件、配置权限与 DSN 格式（不输出凭据值）
-  engines     发现可用数据库引擎（供 agent 调用）
-  help        Help about any command
-  mysql       Connect to a MySQL server
-  openobserve Connect to an OpenObserve server
-  oracle      Connect to an Oracle database
-  plugin      插件管理
-  postgres    Connect to a PostgreSQL server
-  probe       一次性探测引擎与凭据环境（只报告 set/missing，不输出值）
-  query       执行只读 SQL（供 agent 调用）
-  quickstart  查看引擎的连接、环境变量与常见错误速查
-  redis       Connect to a Redis server
-  schema      List tables or inspect one table's columns (read-only)
-  sqlserver   Connect to a SQL Server
+  capabilities 机器可读的能力与命令清单（与 --help 同源）
+  completion   Generate the autocompletion script for the specified shell
+  config       配置管理
+  dialectprobe 对真实数据库执行只读能力探针并缓存结果
+  dialects     显示各引擎的 SQL 方言差异矩阵
+  doctor       检查环境变量、插件、配置权限与 DSN 格式（不输出凭据值）
+  engines      发现可用数据库引擎（供 agent 调用）
+  explain      显示只读查询的执行计划与代价（不执行查询）
+  help         Help about any command
+  lint         离线检查 SQL 在五个引擎上的语法可移植性
+  mysql        Connect to a MySQL server
+  openobserve  Connect to an OpenObserve server
+  oracle       Connect to an Oracle database
+  plugin       插件管理
+  postgres     Connect to a PostgreSQL server
+  probe        一次性探测引擎与凭据环境（只报告 set/missing，不输出值）
+  query        执行只读 SQL（供 agent 调用）
+  quickstart   查看引擎的连接、环境变量与常见错误速查
+  redis        Connect to a Redis server
+  schema       List tables or inspect one table's columns (read-only)
+  session      复用单个数据库连接的 NDJSON 会话（只读）
+  sqlserver    Connect to a SQL Server
+  version      显示版本与契约版本信息
 
 Flags:
+      --deadline string         global hard deadline, e.g. 30s (exit 4 on expiry)
   -f, --format string           input format, overriding file-extension detection: csv, tsv, dsv, json, jsonl, parquet, fwf, sqlite, excel, logfmt, markdown, html
   -h, --help                    help for sqltui
       --ignore-errors           drop unparsable rows instead of failing (any format)

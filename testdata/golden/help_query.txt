@@ -16,18 +16,28 @@ Examples:
   sqltui query --sql - < query.sql
 
 Flags:
+      --allow-expensive          allow queries exceeding the per-engine cost guard
       --allow-plaintext-secret   allow deprecated --dsn with a plaintext password
       --connect-timeout string   connection timeout, e.g. 10s (or SQLTUI_CONNECT_TIMEOUT)
+      --deterministic            append primary-key ORDER BY when missing
       --driver sqltui engines    engine id from sqltui engines (mysql, postgres, sqlserver, oracle, sqlite)
-      --dsn string               deprecated: connection string; use SQLTUI_DSN_<ENGINE> instead
+      --dsn string               deprecated: use SQLTUI_DSN_<ENGINE>; will be removed in v1.0
       --engine string            alias for --driver
       --format string            output format: json, ndjson, csv or table (default "json")
   -h, --help                     help for query
       --max-cell-bytes int       maximum bytes per cell value (default 1 MiB) (default 1048576)
       --max-columns int          maximum number of result columns (default 1000)
       --max-rows int             maximum rows to return (default 200 or SQLTUI_MAX_ROWS, max 1000) (default 200)
+      --max-scan-rows int        SQLite fallback row limit for full table scans (default 10000)
+      --profile string           write CPU/heap profile to this path (offline, disabled by default)
       --query-timeout string     query timeout, e.g. 30s (or SQLTUI_QUERY_TIMEOUT)
       --readonly                 enforce read-only SQL mode (default behavior is already read-only)
+      --redact string            PII handling: off, pii (default: detect and warn only)
+      --slow-query-ms int        mark query slow when execute_ms exceeds this threshold (default 1000)
       --sql string               single read-only SQL statement
       --sql-file string          read SQL from file (mutually exclusive with --sql)
       --sqlite string            SQLite database file (with --driver sqlite)
+      --strict                   upgrade determinism warnings to errors
+
+Global Flags:
+      --deadline string   global hard deadline, e.g. 30s (exit 4 on expiry)

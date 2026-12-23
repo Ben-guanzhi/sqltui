@@ -137,7 +137,7 @@ func (c cliConnection) resolveDSN(engine string) (raw, masked string, err error)
 	if strings.TrimSpace(c.dsn) != "" {
 		raw = strings.TrimSpace(c.dsn)
 		if dsnHasPassword(engine, raw) {
-			fmt.Fprintf(os.Stderr, "[INSECURE_DSN] 警告: --dsn 含明文密码，会进入 argv 与 shell history；请改用 %s\n", db.DSNEnvName(engine))
+			fmt.Fprintf(os.Stderr, "[INSECURE_DSN] 警告: --dsn 含明文密码，会进入 argv 与 shell history；请改用 %s（--dsn 将在 v1.0 移除）\n", db.DSNEnvName(engine))
 			if !c.allowPlaintextSecret {
 				return "", "", cliError(exitUsage,
 					"[INSECURE_DSN] --dsn 含明文密码，已拒绝执行；请改用环境变量 %s，或显式添加 --allow-plaintext-secret 继续",
@@ -170,6 +170,21 @@ func ensureDriver(name string) error {
 			"  2) 构建插件：go build -o sqltui-plugin-%s.exe ./cmd/sqltui-plugin-%s\n"+
 			"     并将 sqltui-plugin-%s.exe 放在 sqltui 可执行文件同目录",
 		name, name, name, name)
+}
+
+// missingEngineError explains how to make a non-built-in engine dialable:
+// either drop its process plugin beside the executable or rebuild with
+// -tags extra_engines.
+func missingEngineError(engine string) error {
+	switch engine {
+	case "postgres", "sqlserver", "oracle":
+		name := dbmode.ExtraPluginName(engine)
+		return cliError(exitFailed,
+			"[DRIVER_MISSING] %s is not available — 插件缺失，请构建 %s 并放到 sqltui 可执行文件同目录后重试（go build -o %s ./cmd/sqltui-plugin-%s）",
+			engine, name, name, engine)
+	}
+	return cliError(exitFailed,
+		"[DRIVER_MISSING] unknown driver %q — 驱动未链接，请重新编译或换用其他可用引擎（查看 sqltui engines --format json）", engine)
 }
 
 // connect opens the backend. The returned close function is safe to call when
@@ -267,6 +282,10 @@ func (c cliConnection) connect() (db.Backend, string, func(), error) {
 		if err != nil {
 			return nil, "", func() {}, classifyConnectErrorScoped(err, rawDSN, parts.Password, maskedDSN)
 		}
+		if err := applySessionReadOnly("mysql", be); err != nil {
+			_ = be.Close()
+			return nil, "", func() {}, err
+		}
 		return be, strings.TrimSpace(cfg.DbName), func() { _ = be.Close() }, nil
 	case "sqlite":
 		if err := ensureDriver(db.DriverSQLite); err != nil {
@@ -290,6 +309,10 @@ func (c cliConnection) connect() (db.Backend, string, func(), error) {
 			}
 			return nil, "", func() {}, classifyConnectError(err)
 		}
+		if err := applySessionReadOnly("sqlite", be); err != nil {
+			_ = be.Close()
+			return nil, "", func() {}, err
+		}
 		return be, "", func() { _ = be.Close() }, nil
 	case "postgres":
 		if err := ensureDriver(db.DriverPostgres); err != nil {
@@ -311,6 +334,10 @@ func (c cliConnection) connect() (db.Backend, string, func(), error) {
 		be, err := postgresbe.Connect(ctx, cfg)
 		if err != nil {
 			return nil, "", func() {}, classifyConnectErrorScoped(err, rawDSN, parts.Password, maskedDSN)
+		}
+		if err := applySessionReadOnly("postgres", be); err != nil {
+			_ = be.Close()
+			return nil, "", func() {}, err
 		}
 		return be, "public", func() { _ = be.Close() }, nil
 	case "sqlserver":
@@ -334,10 +361,17 @@ func (c cliConnection) connect() (db.Backend, string, func(), error) {
 		if err != nil {
 			return nil, "", func() {}, classifyConnectErrorScoped(err, rawDSN, parts.Password, maskedDSN)
 		}
+		if err := applySessionReadOnly("sqlserver", be); err != nil {
+			_ = be.Close()
+			return nil, "", func() {}, err
+		}
 		return be, strings.TrimSpace(cfg.DbName), func() { _ = be.Close() }, nil
 	case "oracle":
-		if err := ensureDriver(db.DriverOracle); err != nil {
-			return nil, "", func() {}, err
+		// Oracle is never linked into the default binary: it dials through the
+		// process plugin / extra_engines route, so gate on that route instead
+		// of the database/sql driver registry.
+		if available, _ := dbmode.ExtraEngineAvailable("oracle"); !available {
+			return nil, "", func() {}, missingEngineError("oracle")
 		}
 		var err error
 		rawDSN, maskedDSN, err = c.resolveDSN("oracle")
@@ -355,15 +389,7 @@ func (c cliConnection) connect() (db.Backend, string, func(), error) {
 	// routing used by the TUI connection form.
 	available, _ := dbmode.ExtraEngineAvailable(c.engine)
 	if !available {
-		switch c.engine {
-		case "postgres", "sqlserver", "oracle":
-			return nil, "", func() {}, cliError(exitFailed,
-				"[DRIVER_MISSING] %s is not available — 插件缺失，请构建 %s 并放到 sqltui 可执行文件同目录后重试（go build -o %s ./cmd/sqltui-plugin-%s）",
-				c.engine, dbmode.ExtraPluginName(c.engine), dbmode.ExtraPluginName(c.engine), c.engine)
-		default:
-			return nil, "", func() {}, cliError(exitFailed,
-				"[DRIVER_MISSING] unknown driver %q — 驱动未链接，请重新编译或换用其他可用引擎（查看 sqltui engines --format json）", c.engine)
-		}
+		return nil, "", func() {}, missingEngineError(c.engine)
 	}
 
 	fields := map[string]string{}
@@ -395,6 +421,10 @@ func (c cliConnection) connect() (db.Backend, string, func(), error) {
 			return nil, "", func() {}, cliError(exitFailed, "%s 不是 SQL 引擎，不支持 schema/query 命令", c.engine)
 		}
 		return nil, "", func() {}, cliError(exitFailed, "连接 %s 失败: 未返回连接", c.engine)
+	}
+	if err := applySessionReadOnly(c.engine, be); err != nil {
+		_ = be.Close()
+		return nil, "", func() {}, err
 	}
 	return be, ns, func() { _ = be.Close() }, nil
 }
@@ -429,6 +459,32 @@ func isAuthErrorMessage(msg string) bool {
 	return false
 }
 
+// applySessionReadOnly is the second independent defense layer: the database
+// itself rejects writes even if the SQL validator is bypassed. SQL Server has
+// no general session-level read-only mode; it is documented as not applicable
+// and must rely on account permissions.
+func applySessionReadOnly(engine string, be db.Backend) error {
+	var stmt string
+	switch engine {
+	case "mysql":
+		stmt = "SET SESSION TRANSACTION READ ONLY"
+	case "postgres":
+		stmt = "SET default_transaction_read_only = on"
+	case "sqlite":
+		stmt = "PRAGMA query_only = 1"
+	case "oracle":
+		stmt = "SET TRANSACTION READ ONLY"
+	case "sqlserver":
+		return nil
+	default:
+		return nil
+	}
+	if _, err := be.Run(stmt); err != nil {
+		return cliError(exitFailed, "[READONLY_SETUP_FAILED] 方言 %s 设置只读会话失败: %v", engine, err)
+	}
+	return nil
+}
+
 func classifyConnectError(err error) error {
 	return classifyConnectErrorScoped(err, "", "", "")
 }
@@ -445,15 +501,37 @@ func classifyConnectErrorScoped(err error, rawDSN, password, maskedDSN string) e
 	if strings.Contains(strings.ToLower(msg), "plugin_untrusted") {
 		return cliError(exitFailed, "[PLUGIN_UNTRUSTED] 插件未通过信任校验: %s", msg)
 	}
+	if strings.Contains(strings.ToLower(msg), "plugin_api_mismatch") {
+		return cliError(exitFailed, "[PLUGIN_API_MISMATCH] 插件 API 版本不兼容: %s", msg)
+	}
+	if strings.Contains(strings.ToLower(msg), "plugin") && (strings.Contains(strings.ToLower(msg), "panic") || strings.Contains(strings.ToLower(msg), "eof") || strings.Contains(strings.ToLower(msg), "exit status")) {
+		return cliError(exitFailed, "[PLUGIN_CRASH] 插件进程异常退出，主进程仍可用: %s", msg)
+	}
+	if isConnectionLostMessage(msg) {
+		return cliError(exitFailed, "[CONNECTION_LOST] 连接已断开（可重试）: %s", msg)
+	}
 	if isAuthErrorMessage(msg) {
 		return cliError(exitFailed, "[AUTH_FAILED] 连接数据库失败%s: %s", target, msg)
 	}
 	return cliError(exitFailed, "[CONNECT_REFUSED] 连接数据库失败%s: %s", target, msg)
 }
 
+func isConnectionLostMessage(msg string) bool {
+	m := strings.ToLower(msg)
+	for _, needle := range []string{"connection reset", "broken pipe", "server closed the connection", "unexpected eof", "bad connection", "connection lost", "connection closed"} {
+		if strings.Contains(m, needle) {
+			return true
+		}
+	}
+	return false
+}
+
 func classifyQueryError(err error) error {
 	if isTimeoutError(err) {
 		return cliError(exitTimeout, "[TIMEOUT] 查询超时（阈值 %s）: %v", core.QueryTimeout, err)
+	}
+	if isConnectionLostMessage(err.Error()) {
+		return cliError(exitFailed, "[CONNECTION_LOST] 连接已断开（可重试）: %v", err)
 	}
 	msg := strings.ToLower(err.Error())
 	for _, needle := range []string{"does not exist", "no such table", "unknown table", "invalid object name", "ora-00942"} {

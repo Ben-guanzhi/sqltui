@@ -60,6 +60,27 @@ jobs:
       - name: build
         run: go build ./...
 
+      - name: SBOM generation gate
+        run: |
+          go run ./tools/sbomgen -out sbom.json
+          git diff --exit-code -- sbom.json
+
+      - name: govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          "$(go env GOPATH)/bin/govulncheck" ./...
+
+      - name: cold-start P95 gate
+        run: |
+          go build -o sqltui .
+          go run ./tools/coldstartcheck -bin ./sqltui -baseline testdata/golden/coldstart.json -runs 30 -max-regression 0.20
+
+      - name: governance gates (SBOM/license/complexity/coverage)
+        run: go test ./cmd -run "TestSBOM|TestLicense|TestComplexity|TestCoverage" -count=1 -v
+
+      - name: agent trace replay
+        run: go test ./cmd -run TestAgentTraceReplay -count=1 -v
+
       - name: test
         # Surfaces the failing tests as an annotation so the failure is readable
         # without being able to open the raw job logs.

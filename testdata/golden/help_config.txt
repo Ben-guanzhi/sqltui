@@ -1,0 +1,17 @@
+﻿配置管理
+
+Usage:
+  sqltui config [flags]
+  sqltui config [command]
+
+Available Commands:
+  init        生成不含密码字段的配置模板
+  repair      从备份恢复损坏配置；无备份时生成无密码模板
+
+Flags:
+  -h, --help   help for config
+
+Global Flags:
+      --deadline string   global hard deadline, e.g. 30s (exit 4 on expiry)
+
+Use "sqltui config [command] --help" for more information about a command.

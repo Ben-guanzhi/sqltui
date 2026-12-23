@@ -1,0 +1,12 @@
+﻿显示各引擎的 SQL 方言差异矩阵
+
+Usage:
+  sqltui dialects [flags]
+
+Flags:
+      --engine string   show only one engine
+      --format string   output format: json or table (default "json")
+  -h, --help            help for dialects
+
+Global Flags:
+      --deadline string   global hard deadline, e.g. 30s (exit 4 on expiry)

@@ -5,14 +5,20 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
 )
 
+var reGoldenVolatileTiming = regexp.MustCompile(`"(elapsed_ms|connect_ms|execute_ms|serialize_ms|total_ms)":\d+`)
+
 func normalizeGolden(b []byte) []byte {
 	b = bytes.TrimPrefix(b, []byte{0xEF, 0xBB, 0xBF})
 	b = bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n"))
+	// Wall-clock measurements are environment-dependent; golden still checks
+	// the full structure, keys and values but normalizes timing numbers.
+	b = reGoldenVolatileTiming.ReplaceAll(b, []byte(`"$1":0`))
 	return bytes.TrimRight(b, "\n")
 }
 
@@ -48,11 +54,13 @@ func TestGolden(t *testing.T) {
 		{"help_engines.txt", []string{"engines", "--help"}},
 		{"help_doctor.txt", []string{"doctor", "--help"}},
 		{"help_probe.txt", []string{"probe", "--help"}},
+		{"help_version.txt", []string{"version", "--help"}},
 		{"engines.json", []string{"engines"}},
 		{"engines_table.txt", []string{"engines", "--format", "table"}},
 		{"query_sample.json", []string{"query", "--driver", "sqlite", "--sqlite", db, "--sql", "SELECT 1 AS ok"}},
 		{"schema_sample.json", []string{"schema", "--driver", "sqlite", "--sqlite", db}},
 		{"probe_sample.json", []string{"probe", "--format", "json"}},
+		{"version_sample.json", []string{"version", "--format", "json"}},
 	}
 	for _, c := range cases {
 		want, err := os.ReadFile(filepath.Join(goldenDir, c.golden))

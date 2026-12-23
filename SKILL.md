@@ -89,10 +89,10 @@ PowerShell 下优先读取进程字节流或先执行 `[Console]::OutputEncoding
 - `sqltui probe --format json`：单次返回 engines + env set/missing（不含值）
 - `sqltui doctor --format json`：检查环境变量、插件、配置权限与明文密码风险（不含值）
 - `sqltui config init [--path] [--force]`：生成不含 password 字段模板
-- `sqltui plugin install <engine> --source <dir> [--force]`：需 `sqltui-plugins.sha256` 校验
+- `sqltui plugin install <engine> --from <本地目录或file://> [--force]`：需 `sqltui-plugins.sha256` 校验（`--source <dir>` 等价）
 - `sqltui plugin list`：列出插件
 - `sqltui quickstart [engine]`：查看 DSN 格式、env 与常见错误
-- 本地查询历史默认脱敏写入 `history.ndjson`；可用 `SQLTUI_HISTORY=off` 关闭
+- 本地查询历史默认关闭；设置 `SQLTUI_HISTORY=on` 开启并自动脱敏写入 `history.ndjson`
 - 超时：`--connect-timeout` / `--query-timeout` 或 `SQLTUI_CONNECT_TIMEOUT` / `SQLTUI_QUERY_TIMEOUT`
 - 只读强制：`--readonly`（默认行为已只读）
 

@@ -1,0 +1,12 @@
+﻿离线检查 SQL 在五个引擎上的语法可移植性
+
+Usage:
+  sqltui lint [flags]
+
+Flags:
+  -h, --help            help for lint
+      --sql string      SQL statement to lint
+      --target string   target engine or all (default "all")
+
+Global Flags:
+      --deadline string   global hard deadline, e.g. 30s (exit 4 on expiry)

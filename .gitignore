@@ -1,13 +1,14 @@
 sqltui
 sqltui.exe
 sqltui.exe~
+sqltui-*.exe
+readonlycheck*.exe
 *.log
 run.sh
-DESIGN.md
-docs/
 .claude/
 
 gate10.txt
+/coldstart-report.json
 
 # Build output and locally built driver plugins (波 100 进程插件化): the
 # repository ships plugin SOURCES, never the executables a user drops beside
@@ -15,3 +16,6 @@ gate10.txt
 /build/
 /sqltui-plugin-*.exe
 /dist/
+
+# Runtime UI artifacts: test/normal runs rewrite these in place.
+/internal/ui/popup/history.json

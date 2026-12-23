@@ -8,6 +8,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- v7 P19：新增 `sqltui explain`；SQLite 成本护栏（EXPLAIN QUERY PLAN + 行数阈值，`COST_EXCEEDED` / `--allow-expensive`）。
+- v7 P20：PII 检测与脱敏（`--redact off|pii`，默认只告警不改数据；json/csv/table 一致）。
+- v7 P22：新增 `internal/guard.ExecuteGuarded` 统一执行入口，CLI query/session 与 TUI query editor 接入只读校验。
+- v7 测试：`TestPIICanary`、`TestCostGuardAndExplain`、`TestSingleExecutionPath`、`TestCLIConsistencyAndHelpQuality`；新增 ADR 0004 与 `docs/cli.md`。
+
+### Added
+- v6 P15：新增 `sqltui session` NDJSON 会话子命令（protocol_version=1、每语句只读校验、schema/query/ping、连续错误上限与超时）。
+- v6 P16：query 增加 `--strict`、`--deterministic`，检测 `[NONDETERMINISTIC_ORDER]`、`[VOLATILE_FUNCTION]`、分页缺 ORDER BY 返回 `UNSTABLE_PAGINATION`。
+- v6 P17：query 响应增加 `timing`（connect/execute/serialize/total）与 `bytes_estimate`，支持 `--slow-query-ms` 与离线 `--profile`。
+- v6 P18：新增 `schema/v1/*.schema.json` 与 `TestJSONSchema`/`TestGoldenAgainstSchema` 契约门禁。
+- v6 文档：`docs/session.md`、`docs/observability.md`、`docs/schema.md`。
+
+### Added
+- P11：新增 `sqltui dialects` 方言差异矩阵子命令（JSON/table），不改变已冻结的 `engines` 输出。
+- P11：新增 `sqltui dialectprobe` 只读能力探针，结果缓存至 `testdata/dialects/<engine>.json`；不可达返回 `[UNREACHABLE]`，不写入猜测值。
+- P11：新增离线 `sqltui lint`，对反引号标识符、`LIMIT` 与引擎特定时间函数给出可执行 hint，支持 `--target all|<engine>`。
+- P12：记录冷启动基线 `testdata/golden/coldstart.json`，新增 `docs/performance.md` 性能契约。
+- P13：新增 `docs/plugin_compatibility.md` 插件兼容性矩阵。
+- P14：新增 `sbom.json` 生成脚本、许可证白名单文档与 `TestSBOM/TestLicense/TestComplexity/TestCoverage` 治理门禁，补充 ADR 0001-0003。
+- 新增方言文档 `docs/dialects.md` 与 v5 golden 快照（dialects/lint/help）。
+- P12：新增 `cmd/query_bench_test.go`，覆盖空查询/10 行/10 万行/200 列宽表基准与 `TestQueryRSSLimit` 内存上限测试。
+
+### Added
 - --dsn deprecated with [INSECURE_DSN] warning and explicit --allow-plaintext-secret; plugin pinning warns [UNPINNED_PLUGIN] for unregistered plugins
 - sqltui doctor, configurable timeouts, non-TTY fast fail, --sql-file, --readonly, --format ndjson|csv, structured error JSON
 - P3: local-only plugin install --from, per-engine quickstart, opt-in redacted query history (SQLTUI_HISTORY=on)

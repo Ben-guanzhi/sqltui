@@ -213,7 +213,7 @@ func parseURLDSN(engine, raw string) (DSNParts, error) {
 		if scheme != "sqlserver" && scheme != "mssql" {
 			return DSNParts{}, fmt.Errorf("expected sqlserver:// scheme")
 		}
-		defPort, defDB = "1433", "master"
+		defPort, defDB, defSSL = "1433", "master", "disable"
 	case "oracle":
 		if scheme != "oracle" {
 			return DSNParts{}, fmt.Errorf("expected oracle:// scheme")
@@ -253,6 +253,13 @@ func parseURLDSN(engine, raw string) (DSNParts, error) {
 		ssl = q.Get("sslmode")
 		if ssl == "" {
 			ssl = defSSL
+		}
+	} else if engine == "sqlserver" {
+		ssl = q.Get("encrypt")
+		if ssl == "" || ssl == "false" {
+			ssl = "disable"
+		} else if ssl == "true" {
+			ssl = "require"
 		}
 	}
 	return DSNParts{

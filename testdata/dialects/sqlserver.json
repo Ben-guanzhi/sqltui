@@ -1,0 +1,10 @@
+{
+  "engine": "sqlserver",
+  "errors": {},
+  "features": {
+    "cte": true,
+    "limit_offset": true,
+    "window": true
+  },
+  "probed_at": "2026-12-23T07:44:15Z"
+}

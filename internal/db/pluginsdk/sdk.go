@@ -3,14 +3,15 @@
 // dial. The wire is internal/db/pluginwire — the host's one-method-one-RPC
 // loop is answered here.
 //
-// A plugin process IS one connection: it opens its handle from argv[1]'s
-// ConnSpec before writing the banner, then serves until the host closes
-// stdin. No connection ids, no process sharing.
+// A plugin process IS one connection: it opens its handle from the first
+// stdin line's ConnSpec before writing the banner, then serves until the host
+// closes stdin. No secrets in argv, no connection ids, no process sharing.
 
 package pluginsdk
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -31,9 +32,11 @@ type Source interface {
 	Open(spec pluginbe.ConnSpec) error
 }
 
-// Main is a plugin's whole main: decode argv[1], connect, banner, serve.
+// Main is a plugin's whole main: read the connection spec from stdin's first
+// line (never argv), connect, banner, then serve the remaining stdin.
 func Main(newSource func() Source, kind, name string) {
-	spec, err := specFromArgs()
+	reader := bufio.NewReader(os.Stdin)
+	spec, err := specFromInput(reader)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "%s: %v\n", name, err)
 		os.Exit(2)
@@ -44,22 +47,25 @@ func Main(newSource func() Source, kind, name string) {
 		os.Exit(3)
 	}
 	ban := pluginwire.Banner{
-		Proto:   pluginwire.ProtocolName,
-		Version: pluginwire.ProtocolVersion,
-		Kind:    kind,
-		Name:    name,
+		Proto:          pluginwire.ProtocolName,
+		Version:        pluginwire.ProtocolVersion,
+		APIVersion:     pluginwire.PluginAPIVersion,
+		MinHostVersion: "0.1.0",
+		Kind:           kind,
+		Name:           name,
 	}
-	if err := Serve(s, ban, os.Stdin, os.Stdout); err != nil {
+	if err := Serve(s, ban, reader, os.Stdout); err != nil {
 		log.Printf("%s: serve: %v", name, err)
 	}
 }
 
-func specFromArgs() (pluginbe.ConnSpec, error) {
+func specFromInput(r *bufio.Reader) (pluginbe.ConnSpec, error) {
 	var spec pluginbe.ConnSpec
-	if len(os.Args) < 2 {
-		return spec, fmt.Errorf("missing connection spec: launch through sqltui (argv[1] carries the JSON spec)")
+	line, err := r.ReadBytes('\n')
+	if err != nil && len(line) == 0 {
+		return spec, fmt.Errorf("missing connection spec on stdin; rebuild/upgrade the plugin (api_version=%d)", pluginwire.PluginAPIVersion)
 	}
-	if err := json.Unmarshal([]byte(os.Args[1]), &spec); err != nil {
+	if err := json.Unmarshal(bytes.TrimSpace(line), &spec); err != nil {
 		return spec, fmt.Errorf("decode connection spec: %w", err)
 	}
 	return spec, nil

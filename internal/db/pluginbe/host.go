@@ -56,14 +56,77 @@ type Backend struct {
 	title string
 }
 
-// Dial starts a plugin executable with the connection spec on argv[1],
-// verifies its banner, and returns a ready Backend.
+// HostVersion is compared against the plugin's optional min_host_version.
+// It can be overridden by the CLI build metadata.
+var HostVersion = "1.0.0"
+
+func validateBanner(ban pluginwire.Banner, exe, wantKind, hostVersion string) error {
+	if ban.Proto != pluginwire.ProtocolName || ban.Version != pluginwire.ProtocolVersion {
+		return fmt.Errorf("[PLUGIN_API_MISMATCH] plugin %q protocol %q v%d is not %q v%d (plugin api_version=%d, host api_version=%d); rebuild the plugin for this host",
+			exe, ban.Proto, ban.Version, pluginwire.ProtocolName, pluginwire.ProtocolVersion, ban.APIVersion, pluginwire.PluginAPIVersion)
+	}
+	if ban.APIVersion != pluginwire.PluginAPIVersion {
+		legacy := ""
+		if ban.APIVersion == 0 {
+			legacy = " (missing api_version: legacy plugin)"
+		}
+		return fmt.Errorf("[PLUGIN_API_MISMATCH] plugin %q api_version=%d%s is not supported by host api_version=%d (plugin name=%q, min_host_version=%q); rebuild/upgrade the plugin",
+			exe, ban.APIVersion, legacy, pluginwire.PluginAPIVersion, ban.Name, ban.MinHostVersion)
+	}
+	if ban.MinHostVersion != "" && compareSemver(hostVersion, ban.MinHostVersion) < 0 {
+		return fmt.Errorf("[PLUGIN_API_MISMATCH] plugin %q requires host >= %s, current host %s (plugin api_version=%d, host api_version=%d); upgrade sqltui",
+			exe, ban.MinHostVersion, hostVersion, ban.APIVersion, pluginwire.PluginAPIVersion)
+	}
+	if ban.Kind != wantKind {
+		return fmt.Errorf("plugin %q serves kind %q, not %q", exe, ban.Kind, wantKind)
+	}
+	return nil
+}
+
+// compareSemver compares dotted numeric versions; non-numeric prefixes sort as 0.
+func compareSemver(a, b string) int {
+	parse := func(s string) []int {
+		parts := strings.Split(strings.TrimPrefix(strings.TrimSpace(s), "v"), ".")
+		out := make([]int, len(parts))
+		for i, p := range parts {
+			n := 0
+			for _, r := range p {
+				if r < '0' || r > '9' {
+					break
+				}
+				n = n*10 + int(r-'0')
+			}
+			out[i] = n
+		}
+		return out
+	}
+	aa, bb := parse(a), parse(b)
+	for i := 0; i < len(aa) || i < len(bb); i++ {
+		av, bv := 0, 0
+		if i < len(aa) {
+			av = aa[i]
+		}
+		if i < len(bb) {
+			bv = bb[i]
+		}
+		if av < bv {
+			return -1
+		}
+		if av > bv {
+			return 1
+		}
+	}
+	return 0
+}
+
+// Dial starts a plugin executable and sends the connection spec over stdin
+// (never argv/environment, so the password never appears in process listings).
 func Dial(ctx context.Context, exe string, spec ConnSpec) (*Backend, error) {
 	specJSON, err := json.Marshal(spec)
 	if err != nil {
 		return nil, fmt.Errorf("encode connection spec: %w", err)
 	}
-	cmd := exec.Command(exe, string(specJSON))
+	cmd := exec.Command(exe)
 	hideWindow(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -77,6 +140,11 @@ func Dial(ctx context.Context, exe string, spec ConnSpec) (*Backend, error) {
 	cmd.Stderr = &stderr
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("start plugin: %w", err)
+	}
+	// First stdin line is the connection spec; no secret enters argv.
+	if _, err := fmt.Fprintf(stdin, "%s\n", specJSON); err != nil {
+		_ = cmd.Process.Kill()
+		return nil, fmt.Errorf("send connection spec: %w", err)
 	}
 	b := &Backend{
 		cmd:     cmd,
@@ -121,14 +189,9 @@ func Dial(ctx context.Context, exe string, spec ConnSpec) (*Backend, error) {
 		_ = b.kill()
 		return nil, fmt.Errorf("%w%s", ctx.Err(), stderrDetail(stderr.String()))
 	}
-	if ban.Proto != pluginwire.ProtocolName || ban.Version != pluginwire.ProtocolVersion {
+	if err := validateBanner(ban, exe, spec.Kind, HostVersion); err != nil {
 		_ = b.kill()
-		return nil, fmt.Errorf("plugin protocol %q v%d is not %q v%d",
-			ban.Proto, ban.Version, pluginwire.ProtocolName, pluginwire.ProtocolVersion)
-	}
-	if want := spec.Kind; ban.Kind != want {
-		_ = b.kill()
-		return nil, fmt.Errorf("plugin %q serves kind %q, not %q", exe, ban.Kind, want)
+		return nil, err
 	}
 	b.kind = ban.Kind
 	// readLoop must be running before the first call: the title round trip

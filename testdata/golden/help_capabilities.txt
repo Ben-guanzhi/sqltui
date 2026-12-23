@@ -1,0 +1,11 @@
+﻿机器可读的能力与命令清单（与 --help 同源）
+
+Usage:
+  sqltui capabilities [flags]
+
+Flags:
+      --format string   output format (json) (default "json")
+  -h, --help            help for capabilities
+
+Global Flags:
+      --deadline string   global hard deadline, e.g. 30s (exit 4 on expiry)

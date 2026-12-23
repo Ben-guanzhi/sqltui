@@ -9,11 +9,13 @@ package core
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Ben-guanzhi/dbcore"
@@ -81,6 +83,7 @@ type Backend struct {
 var (
 	_ db.Backend         = (*Backend)(nil)
 	_ db.BoundRunner     = (*Backend)(nil)
+	_ db.ContextRunner   = (*Backend)(nil)
 	_ db.Canceler        = (*Backend)(nil)
 	_ db.NamespaceWarmer = (*Backend)(nil)
 	_ db.BrowseBackend   = (*Backend)(nil)
@@ -91,13 +94,46 @@ var (
 
 // New wraps a kernel SQL driver. The driver is owned by the Backend: Close
 // closes it.
+var liveBackends atomic.Int64
+
+func LiveBackends() int64 { return liveBackends.Load() }
+
 func New(drv dbcore.SQLDriver, opt Options) *Backend {
+	liveBackends.Add(1)
 	return &Backend{drv: drv, dbType: sqltext.Normalize(opt.Kind), opt: opt}
 }
 
 // Driver exposes the kernel driver for engine wrappers that need a capability
 // beyond the shared surface (e.g. sqlserverbe's cross-database catalog).
 func (b *Backend) Driver() dbcore.SQLDriver { return b.drv }
+
+// BeginTx starts an explicit kernel transaction when the driver supports it.
+// Session mode uses this to hold a read-only snapshot across statements.
+func (b *Backend) BeginTx(ctx context.Context) (*sql.Tx, error) {
+	txd, ok := b.drv.(dbcore.SQLTxDriver)
+	if !ok {
+		return nil, fmt.Errorf("driver does not support transactions")
+	}
+	backendCloseMu.Lock()
+	defer backendCloseMu.Unlock()
+	if b.drv == nil {
+		return nil, fmt.Errorf("connection is closed")
+	}
+	return txd.Begin(ctx, dbcore.TxMode{})
+}
+
+// ExecInTx executes one statement inside an explicit transaction.
+func (b *Backend) ExecInTx(ctx context.Context, tx *sql.Tx, stmt string) (db.Result, error) {
+	txd, ok := b.drv.(dbcore.SQLTxDriver)
+	if !ok {
+		return db.Result{}, fmt.Errorf("driver does not support transactions")
+	}
+	res, err := txd.ExecuteIn(tx, ctx, stmt)
+	if err != nil {
+		return db.Result{}, err
+	}
+	return b.result(res), nil
+}
 
 func (b *Backend) Kind() string  { return b.opt.Kind }
 func (b *Backend) Title() string { return b.opt.Title }
@@ -127,11 +163,28 @@ func (b *Backend) RunBound(stmt string, args []any) (db.Result, error) {
 	if strings.TrimSpace(stmt) == "" {
 		return db.Result{}, fmt.Errorf("empty query")
 	}
+	return b.runBound(context.Background(), stmt, args)
+}
+
+// RunContext is Run with a caller-supplied context: the statement deadline
+// is the earlier of ctx and QueryTimeout, and cancelling ctx cancels the
+// statement. guard.ExecuteGuarded reaches this through db.ContextRunner.
+func (b *Backend) RunContext(ctx context.Context, stmt string) (db.Result, error) {
+	if strings.TrimSpace(stmt) == "" {
+		return db.Result{}, fmt.Errorf("empty query")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return b.runBound(ctx, stmt, nil)
+}
+
+func (b *Backend) runBound(parent context.Context, stmt string, args []any) (db.Result, error) {
 	vals := make([]dbcore.Value, len(args))
 	for i, a := range args {
 		vals[i] = dbcore.ValueOf(a)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), QueryTimeout)
+	ctx, cancel := context.WithTimeout(parent, QueryTimeout)
 	// Register before the round trip and clear after: ctrl+c resolves this
 	// handle when the user wants a long statement dead (the 30s deadline
 	// stays as the ceiling).
@@ -597,7 +650,19 @@ func (b *Backend) EscapeLiteral(s string) string {
 	return sqltext.QuotedLiteral(b.dbType, s)
 }
 
-func (b *Backend) Close() error { return b.drv.Close() }
+var backendCloseMu sync.Mutex
+
+func (b *Backend) Close() error {
+	backendCloseMu.Lock()
+	defer backendCloseMu.Unlock()
+	if b.drv == nil {
+		return nil
+	}
+	drv := b.drv
+	b.drv = nil
+	liveBackends.Add(-1)
+	return drv.Close()
+}
 
 // QuoteIdent quotes name for dbType through the kernel dialect; a name the
 // dialect rejects (empty, control characters) is returned verbatim — such a

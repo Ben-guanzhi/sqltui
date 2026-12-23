@@ -53,9 +53,13 @@ JSON：`{columns, rows, row_count, truncated, elapsed_ms, schema_version, sugges
 |---|---|---|
 | USAGE | 1 | 检查参数后修正 |
 | MISSING_ENV | 1 | 提示设置 `SQLTUI_DSN_<ENGINE>`，不降级 |
+| INSECURE_DSN | 1 | 改用 `SQLTUI_DSN_<ENGINE>`；禁用含明文密码的 `--dsn` |
+| PROTOCOL_MISMATCH | 1 | 使用 `protocol_version=1` 后重试 |
 | NO_TTY | 1 | 改用 `query` / `schema` 非交互命令 |
 | SQL_REJECTED | 2 | 改写为只读 SQL |
 | DRIVER_MISSING | 3 | 放弃该引擎，不重试 |
+| READONLY_SETUP_FAILED | 3 | 检查数据库账号权限与只读会话设置 |
+| NO_PRIMARY_KEY | 3 | 该表无主键；手动补 ORDER BY 或去掉 `--deterministic` |
 | PLUGIN_UNTRUSTED | 3 | 使用受信插件清单中的官方插件 |
 | CONNECT_REFUSED | 3 | 提示启动数据库服务，可原样重试 1 次 |
 | AUTH_FAILED | 3 | 检查环境变量中的账号密码 |

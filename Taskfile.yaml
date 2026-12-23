@@ -14,7 +14,7 @@ tasks:
 
   build:
     cmds:
-      - go build -ldflags "-X github.com/LinPr/sqltui/cmd.Version=$(git describe --tags --always --dirty)" .
+      - go build -trimpath -buildvcs=false -ldflags "-s -w -X github.com/LinPr/sqltui/cmd.Version=$(git describe --tags --always --dirty) -X github.com/LinPr/sqltui/cmd.Commit=$(git rev-parse --short HEAD) -X github.com/LinPr/sqltui/cmd.BuildDate=$(Get-Date -Format o)" .
     desc: Build binary
 
   lint:
@@ -36,6 +36,22 @@ tasks:
     desc: Run go fmt
     cmds:
       - go fmt ./...
+
+  sbom:
+    desc: Generate SBOM
+    cmds:
+      - go run ./tools/sbomgen -out sbom.json
+
+  vuln:
+    desc: Run govulncheck
+    cmds:
+      - go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+  coldstart:
+    desc: Compare cold-start P95 against baseline
+    cmds:
+      - go build -o sqltui .
+      - go run ./tools/coldstartcheck -bin ./sqltui -baseline testdata/golden/coldstart.json -runs 30 -max-regression 0.20
 
   release:
     desc: "Tag and push a release (usage: task release TAG=v1.2.3)"

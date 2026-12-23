@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sqltui.local/schema/v1/engines.schema.json",
+  "title": "sqltui engines output v1",
+  "type": "object",
+  "required": ["engines"],
+  "properties": {
+    "engines": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "kind", "available"],
+        "properties": {
+          "id": {"type": "string"}, "name": {"type": "string"},
+          "kind": {"type": "string"}, "dialect": {"type": "string"},
+          "available": {"type": "boolean"}, "reason": {"type": "string"}
+        }
+      }
+    }
+  }
+}

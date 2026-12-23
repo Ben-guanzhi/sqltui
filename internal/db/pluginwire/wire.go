@@ -24,14 +24,20 @@ import (
 const (
 	ProtocolName    = "sqltui-plugin"
 	ProtocolVersion = 1
+	// PluginAPIVersion is the semantic compatibility contract carried in the
+	// banner. Legacy plugins that predate this field omit it (0) and are
+	// rejected explicitly with PLUGIN_API_MISMATCH instead of being guessed at.
+	PluginAPIVersion = 2
 )
 
 // Banner is the first line a plugin writes.
 type Banner struct {
-	Proto   string `json:"proto"`
-	Version int    `json:"version"`
-	Kind    string `json:"kind"`
-	Name    string `json:"name"`
+	Proto          string `json:"proto"`
+	Version        int    `json:"version"`
+	APIVersion     int    `json:"api_version"`
+	MinHostVersion string `json:"min_host_version,omitempty"`
+	Kind           string `json:"kind"`
+	Name           string `json:"name"`
 }
 
 // Request is one host→plugin call.

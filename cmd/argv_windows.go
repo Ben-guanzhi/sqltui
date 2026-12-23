@@ -8,25 +8,26 @@ import (
 	"unsafe"
 )
 
-var procGetCommandLineW = syscall.NewLazyDLL("kernel32.dll").NewProc("GetCommandLineW")
-
 // scrubProcessArgv overwrites occurrences of secret in the Windows process
 // command-line buffer so process listings no longer expose it.
 func scrubProcessArgv(secret string) {
 	if len(secret) < 4 {
 		return
 	}
-	r, _, _ := procGetCommandLineW.Call()
-	if r == 0 {
+	ptr := syscall.GetCommandLine()
+	if ptr == nil {
 		return
 	}
-	ptr := (*uint16)(unsafe.Pointer(r))
+	// Walk to the NUL terminator before slicing: the buffer is exactly the
+	// command line, and unsafe.Slice with a fixed bound would step past it.
 	const max = 32768
-	units := unsafe.Slice(ptr, max)
+	p := ptr
 	n := 0
-	for n < max && units[n] != 0 {
+	for n < max && *p != 0 {
+		p = (*uint16)(unsafe.Add(unsafe.Pointer(p), unsafe.Sizeof(*p)))
 		n++
 	}
+	units := unsafe.Slice(ptr, n)
 	needle := utf16.Encode([]rune(secret))
 	if len(needle) == 0 {
 		return

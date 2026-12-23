@@ -161,6 +161,13 @@ type BoundRunner interface {
 	RunBound(stmt string, args []any) (Result, error)
 }
 
+// ContextRunner executes one statement bound to ctx. Backends backed by the
+// dbcore kernel implement it so a caller can impose a per-statement deadline
+// or cancel a statement; guard.ExecuteGuarded prefers it when present.
+type ContextRunner interface {
+	RunContext(ctx context.Context, stmt string) (Result, error)
+}
+
 // Canceler is the optional ability to cancel the statement currently running
 // on this backend. Run/RunBound are fire-and-forget from tea.Cmd closures (no
 // ctx travels with the call), so a backend registers each statement's cancel

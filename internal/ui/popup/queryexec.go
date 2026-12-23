@@ -21,6 +21,7 @@ import (
 	"github.com/LinPr/sqltui/internal/data"
 	"github.com/LinPr/sqltui/internal/db"
 	dbcore "github.com/LinPr/sqltui/internal/db/core"
+	"github.com/LinPr/sqltui/internal/guard"
 	"github.com/LinPr/sqltui/internal/query"
 	"github.com/LinPr/sqltui/internal/theme"
 	"github.com/LinPr/sqltui/internal/ui"
@@ -75,13 +76,16 @@ func frameRows(f *data.Frame) int {
 
 func qxRunOnce(ctx ui.AppContext, sqlText string) (qxRunOutcome, error) {
 	if be := ctx.Backend(); be != nil {
-		res, err := be.Run(sqlText)
+		res, err := guard.ExecuteGuarded(context.Background(), be, be.Kind(), sqlText)
 		if err != nil {
 			return qxRunOutcome{}, err
 		}
 		// 记历史：只记**成功的**执行（失败的重试会刷屏）。连接用页签标题。
 		ui.AppendHistory(sqlText, ctx.BaseCrumb())
 		if res.Frame != nil {
+			if mode := guard.PolicyMode(); mode == "pii" {
+				return qxRunOutcome{frame: guard.RedactFrame(res.Frame, mode), truncated: res.Truncated}, nil
+			}
 			return qxRunOutcome{frame: res.Frame, truncated: res.Truncated}, nil
 		}
 		if res.Exec != nil {
@@ -90,6 +94,9 @@ func qxRunOnce(ctx ui.AppContext, sqlText string) (qxRunOutcome, error) {
 		return qxRunOutcome{info: &qxExecInfo{}}, nil
 	}
 	if eng := ctx.Engine(); eng != nil {
+		if err := guard.ValidateReadOnly("sqlite", sqlText); err != nil {
+			return qxRunOutcome{}, err
+		}
 		f, err := eng.Query(sqlText)
 		if err != nil {
 			return qxRunOutcome{}, err
@@ -274,6 +281,13 @@ func qxWarm(ctx ui.AppContext, tables ...string) {
 func qxRunMultiCmd(ctx ui.AppContext, mr db.MultiRunner, sqlText string, onFrame func(*data.Frame) tea.Msg) tea.Cmd {
 	return func() tea.Msg {
 		started := time.Now()
+		dialect := "postgres"
+		if b := ctx.Backend(); b != nil {
+			dialect = b.Kind()
+		}
+		if err := guard.ValidateReadOnly(dialect, sqlText); err != nil {
+			return ui.ErrorMsg{Err: err}
+		}
 		sets, err := mr.RunMulti(context.Background(), sqlText)
 		if err != nil {
 			return ui.ErrorMsg{Err: err}

@@ -1,12 +1,16 @@
 package cmd
 
 import (
+	"context"
+	"encoding/base64"
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"regexp"
+	"runtime/pprof"
 	"strconv"
 	"strings"
 	"time"
@@ -14,6 +18,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/LinPr/sqltui/internal/data"
+	"github.com/LinPr/sqltui/internal/guard"
 	"github.com/LinPr/sqltui/internal/history"
 	"github.com/LinPr/sqltui/internal/readonly"
 )
@@ -33,6 +38,13 @@ type queryCLIFlags struct {
 	allowPlaintextSecret bool
 	maxCellBytes         int
 	maxColumns           int
+	strict               bool
+	deterministic        bool
+	profile              string
+	slowQueryMs          int
+	allowExpensive       bool
+	maxScanRows          int
+	redact               string
 }
 
 var queryFlags queryCLIFlags
@@ -44,14 +56,24 @@ const (
 	defaultMaxColumns   = 1000
 )
 
+type queryTiming struct {
+	ConnectMs   int64 `json:"connect_ms"`
+	ExecuteMs   int64 `json:"execute_ms"`
+	SerializeMs int64 `json:"serialize_ms"`
+	TotalMs     int64 `json:"total_ms"`
+}
+
 type queryOutput struct {
-	Columns         []string `json:"columns"`
-	Rows            [][]any  `json:"rows"`
-	RowCount        int      `json:"row_count"`
-	Truncated       bool     `json:"truncated"`
-	ElapsedMs       int64    `json:"elapsed_ms"`
-	SchemaVersion   string   `json:"schema_version"`
-	SuggestedAction string   `json:"suggested_action,omitempty"`
+	Columns         []string     `json:"columns"`
+	Rows            [][]any      `json:"rows"`
+	RowCount        int          `json:"row_count"`
+	Truncated       bool         `json:"truncated"`
+	ElapsedMs       int64        `json:"elapsed_ms"`
+	SchemaVersion   string       `json:"schema_version"`
+	SuggestedAction string       `json:"suggested_action,omitempty"`
+	Warnings        []string     `json:"warnings,omitempty"`
+	Timing          *queryTiming `json:"timing,omitempty"`
+	BytesEstimate   int          `json:"bytes_estimate,omitempty"`
 }
 
 var queryCmd = &cobra.Command{
@@ -73,6 +95,9 @@ var queryCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if err := configureTimeouts(cmd, queryFlags.connectTimeout, queryFlags.queryTimeout); err != nil {
 			return cliError(exitUsage, "用法错误: %v", err)
+		}
+		if strings.TrimSpace(queryFlags.redact) == "" {
+			queryFlags.redact = guard.PolicyMode()
 		}
 		if queryFlags.sqlFile != "" && strings.TrimSpace(queryFlags.sql) != "" {
 			return cliError(exitUsage, "用法错误: --sql 与 --sql-file 不能同时使用")
@@ -101,6 +126,27 @@ var queryCmd = &cobra.Command{
 		if err := validateReadOnlySQLFor(conn.engine, sqlText); err != nil {
 			return err
 		}
+		if isUnstablePagination(sqlText) {
+			return cliError(exitRejected, "[UNSTABLE_PAGINATION] 分页查询缺少 ORDER BY，请补 ORDER BY <唯一键> 后再执行")
+		}
+		if queryFlags.strict {
+			for _, w := range deterministicWarnings(sqlText) {
+				switch w {
+				case "[NONDETERMINISTIC_ORDER]":
+					return cliError(exitRejected, "[NONDETERMINISTIC_ORDER] --strict 要求 SELECT 带 ORDER BY")
+				case "[VOLATILE_FUNCTION]":
+					return cliError(exitRejected, "[VOLATILE_FUNCTION] --strict 拒绝易变函数，请改用确定性表达式或去掉 --strict")
+				}
+			}
+		}
+		if queryFlags.profile != "" {
+			if f, err := os.Create(queryFlags.profile); err == nil {
+				_ = pprof.StartCPUProfile(f)
+				defer func() { pprof.StopCPUProfile(); _ = f.Close() }()
+			} else {
+				return cliError(exitUsage, "用法错误: 无法创建 profile 文件: %v", err)
+			}
+		}
 		format := strings.ToLower(strings.TrimSpace(queryFlags.format))
 		if format == "" {
 			format = "json"
@@ -126,14 +172,30 @@ var queryCmd = &cobra.Command{
 			maxRows = hardQueryMaxRows
 		}
 
-		be, _, closeFn, err := conn.connect()
+		connectStart := time.Now()
+		be, namespace, closeFn, err := conn.connect()
+		connectMs := time.Since(connectStart).Milliseconds()
 		if err != nil {
 			return err
 		}
 		defer closeFn()
+		if queryFlags.deterministic && hasFrom(sqlText) && !hasOrderBy(sqlText) {
+			tbl := tableFromSQL(sqlText)
+			if tbl == "" {
+				return cliError(exitFailed, "[NO_PRIMARY_KEY] 无法识别 FROM 表名，无法自动补稳定排序")
+			}
+			pks, pkErr := be.PrimaryKeys(namespace, tbl)
+			if pkErr != nil || len(pks) == 0 {
+				return cliError(exitFailed, "[NO_PRIMARY_KEY] 表 %s 无主键，无法自动补稳定排序", tbl)
+			}
+			sqlText = addOrderBy(sqlText, pks)
+		}
 
+		if err := enforceCostGuard(be, conn.engine, sqlText, queryFlags.maxScanRows, queryFlags.allowExpensive); err != nil {
+			return err
+		}
 		start := time.Now()
-		res, err := be.Run(sqlText)
+		res, err := guard.ExecuteGuarded(context.Background(), be, conn.engine, sqlText)
 		elapsedMs := time.Since(start).Milliseconds()
 		if err != nil {
 			return classifyQueryError(err)
@@ -171,8 +233,13 @@ var queryCmd = &cobra.Command{
 			}
 		}
 
+		cols := dedupeColumnNames(frame.ColumnNames())
+		warnings := deterministicWarnings(sqlText)
+		if queryFlags.slowQueryMs > 0 && elapsedMs > int64(queryFlags.slowQueryMs) {
+			warnings = append(warnings, "[SLOW_QUERY]")
+		}
 		out := queryOutput{
-			Columns:       frame.ColumnNames(),
+			Columns:       cols,
 			Rows:          make([][]any, 0, show),
 			RowCount:      show,
 			Truncated:     truncated,
@@ -185,9 +252,15 @@ var queryCmd = &cobra.Command{
 		for r := 0; r < show; r++ {
 			row := make([]any, frame.NumCols())
 			for c := 0; c < frame.NumCols(); c++ {
-				row[c] = frame.Cell(r, c)
+				row[c] = normalizeCell(frame.Cell(r, c), &warnings)
 			}
 			out.Rows = append(out.Rows, row)
+		}
+		piiWarnings, redactedRows := guard.RedactRows(cols, out.Rows, queryFlags.redact)
+		out.Rows = redactedRows
+		warnings = append(warnings, piiWarnings...)
+		if len(warnings) > 0 {
+			out.Warnings = warnings
 		}
 		if !history.Disabled() {
 			if p, err := history.DefaultPath(); err == nil {
@@ -198,22 +271,45 @@ var queryCmd = &cobra.Command{
 			}
 		}
 
+		displayFrame := frame
+		if queryFlags.redact == "pii" && len(out.Rows) > 0 {
+			colsData := make([]data.Column, len(cols))
+			for c := range cols {
+				vals := make([]any, len(out.Rows))
+				for r := range out.Rows {
+					if c < len(out.Rows[r]) {
+						vals[r] = out.Rows[r][c]
+					}
+				}
+				colsData[c] = data.NewColumn(cols[c], data.TypeString, vals)
+			}
+			displayFrame = &data.Frame{Columns: colsData}
+		}
 		if format == "table" {
-			writeQueryTable(frame, show, out)
-			return nil
+			return writeQueryTable(displayFrame, show, out)
 		}
 		if format == "csv" {
-			writeQueryCSV(frame, show)
+			writeQueryCSV(displayFrame, show)
 			return nil
 		}
 		if format == "ndjson" {
 			writeQueryNDJSON(out.Columns, out.Rows)
 			return nil
 		}
-		enc := json.NewEncoder(os.Stdout)
-		enc.SetEscapeHTML(false)
-		if err := enc.Encode(out); err != nil {
+		serStart := time.Now()
+		raw, err := json.Marshal(out)
+		serMs := time.Since(serStart).Milliseconds()
+		if err != nil {
 			return cliError(exitFailed, "输出失败: %v", err)
+		}
+		out.BytesEstimate = len(raw)
+		out.Timing = &queryTiming{ConnectMs: connectMs, ExecuteMs: elapsedMs, SerializeMs: serMs, TotalMs: connectMs + elapsedMs + serMs}
+		raw, err = json.Marshal(out)
+		if err != nil {
+			return cliError(exitFailed, "输出失败: %v", err)
+		}
+		if err := writeOutput(os.Stdout, append(raw, '\n')); err != nil {
+			return err
 		}
 		return nil
 	},
@@ -231,11 +327,109 @@ func init() {
 	f.StringVar(&queryFlags.sqlite, "sqlite", "", "SQLite database file (with --driver sqlite)")
 	f.StringVar(&queryFlags.connectTimeout, "connect-timeout", "", "connection timeout, e.g. 10s (or SQLTUI_CONNECT_TIMEOUT)")
 	f.StringVar(&queryFlags.queryTimeout, "query-timeout", "", "query timeout, e.g. 30s (or SQLTUI_QUERY_TIMEOUT)")
-	f.StringVar(&queryFlags.dsn, "dsn", "", "deprecated: connection string; use SQLTUI_DSN_<ENGINE> instead")
+	f.StringVar(&queryFlags.dsn, "dsn", "", "deprecated: use SQLTUI_DSN_<ENGINE>; will be removed in v1.0")
 	f.BoolVar(&queryFlags.allowPlaintextSecret, "allow-plaintext-secret", false, "allow deprecated --dsn with a plaintext password")
 	f.IntVar(&queryFlags.maxCellBytes, "max-cell-bytes", defaultMaxCellBytes, "maximum bytes per cell value (default 1 MiB)")
 	f.IntVar(&queryFlags.maxColumns, "max-columns", defaultMaxColumns, "maximum number of result columns")
+	f.BoolVar(&queryFlags.strict, "strict", false, "upgrade determinism warnings to errors")
+	f.BoolVar(&queryFlags.deterministic, "deterministic", false, "append primary-key ORDER BY when missing")
+	f.StringVar(&queryFlags.profile, "profile", "", "write CPU/heap profile to this path (offline, disabled by default)")
+	f.IntVar(&queryFlags.slowQueryMs, "slow-query-ms", 1000, "mark query slow when execute_ms exceeds this threshold")
+	f.BoolVar(&queryFlags.allowExpensive, "allow-expensive", false, "allow queries exceeding the per-engine cost guard")
+	f.IntVar(&queryFlags.maxScanRows, "max-scan-rows", 10000, "SQLite fallback row limit for full table scans")
+	f.StringVar(&queryFlags.redact, "redact", "", "PII handling: off, pii (default: detect and warn only)")
 	rootCmd.AddCommand(queryCmd)
+}
+
+func dedupeColumnNames(names []string) []string {
+	used := map[string]bool{}
+	out := make([]string, len(names))
+	for i, name := range names {
+		if name == "" {
+			name = "column"
+		}
+		base := name
+		dup := used[name]
+		// dbcore disambiguates duplicates with _2, _3...; CLI contract uses _1.
+		if cut := strings.LastIndex(name, "_"); cut > 0 {
+			if n, err := strconv.Atoi(name[cut+1:]); err == nil && n >= 2 {
+				if b := name[:cut]; used[b] {
+					base = b
+					dup = true
+				}
+			}
+		}
+		key := name
+		if dup {
+			for n := 1; ; n++ {
+				cand := fmt.Sprintf("%s_%d", base, n)
+				if !used[cand] {
+					key = cand
+					break
+				}
+			}
+		}
+		used[key] = true
+		out[i] = key
+	}
+	return out
+}
+
+func normalizeCell(v any, warnings *[]string) any {
+	add := func(s string) {
+		for _, x := range *warnings {
+			if x == s {
+				return
+			}
+		}
+		*warnings = append(*warnings, s)
+	}
+	switch x := v.(type) {
+	case float64:
+		if math.IsNaN(x) || math.IsInf(x, 0) {
+			add("non-finite float coerced to null")
+			return nil
+		}
+		// Correct binary floating artifacts (e.g. 0.1+0.2) by formatting
+		// to 15 significant digits; only converts when it changes the shortest
+		// representation, and always records a warning.
+		short := strconv.FormatFloat(x, 'g', -1, 64)
+		fixed := strconv.FormatFloat(x, 'g', 15, 64)
+		if fixed != short {
+			add("float rounded to 15 significant digits (decimal-safe)")
+			return fixed
+		}
+		return x
+	case float32:
+		f := float64(x)
+		if math.IsNaN(f) || math.IsInf(f, 0) {
+			add("non-finite float coerced to null")
+			return nil
+		}
+		return x
+	case int64:
+		if x > 1<<53 || x < -(1<<53) {
+			add("integer > 2^53 encoded as string")
+			return strconv.FormatInt(x, 10)
+		}
+		return x
+	case uint64:
+		if x > 1<<53 {
+			add("integer > 2^53 encoded as string")
+			return strconv.FormatUint(x, 10)
+		}
+		return x
+	case []byte:
+		add("binary column encoded as base64")
+		return base64.StdEncoding.EncodeToString(x)
+	case time.Time:
+		if x.Location() != time.UTC {
+			add("timestamp normalized to UTC RFC3339")
+		}
+		return x.UTC().Format(time.RFC3339Nano)
+	default:
+		return v
+	}
 }
 
 func writeQueryCSV(frame *data.Frame, show int) {
@@ -267,7 +461,7 @@ func writeQueryNDJSON(cols []string, rows [][]any) {
 	}
 }
 
-func writeQueryTable(frame *data.Frame, show int, out queryOutput) {
+func writeQueryTable(frame *data.Frame, show int, out queryOutput) error {
 	var b strings.Builder
 	if frame.NumCols() == 0 {
 		b.WriteString("(无列)\n")
@@ -296,13 +490,11 @@ func writeQueryTable(frame *data.Frame, show int, out queryOutput) {
 	}
 	fmt.Fprintf(&b, "\nrow_count: %d | truncated: %t | elapsed_ms: %d\n",
 		out.RowCount, out.Truncated, out.ElapsedMs)
-	_, _ = os.Stdout.WriteString(b.String())
+	return writeOutputString(os.Stdout, b.String())
 }
 
 var (
-	reForbiddenKeyword = regexp.MustCompile(`(?i)\b(insert|update|delete|drop|alter|create|truncate|merge|replace|grant|revoke|call|exec|execute|set|use|attach|detach|vacuum|reindex|analyze|returning|into|outfile|dumpfile|load_file|lock|unlock|rename|commit|rollback|savepoint|prepare|deallocate)\b`)
-	reSystemCatalog    = regexp.MustCompile(`(?i)\b(information_schema|pg_catalog|performance_schema|sqlite_master|sqlite_schema|sqlite_temp_master)\b|(?:^|[^a-zA-Z0-9_])["` + "`" + `]?(mysql|sys)["` + "`" + `]?\s*\.`)
-	reLeadingWord      = regexp.MustCompile(`^\s*([a-zA-Z]+)`)
+	reSystemCatalog = regexp.MustCompile(`(?i)\b(information_schema|pg_catalog|performance_schema|sqlite_master|sqlite_schema|sqlite_temp_master)\b|(?:^|[^a-zA-Z0-9_])["` + "`" + `]?(mysql|sys)["` + "`" + `]?\s*\.`)
 )
 
 // validateReadOnlySQL enforces the headless CLI contract using the

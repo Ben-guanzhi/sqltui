@@ -191,12 +191,13 @@ results stack onto the current tab (pop with `q`).
 ## Configuration
 
 `~/.config/sqltui/config.yaml` stores connection settings per engine plus UI
-preferences:
+preferences. The interactive TUI connection form (`ctrl+s`) can save its
+settings here, including a password in this local file (written with `0600`
+permissions; startup logs a warning when a plaintext password is present):
 
 ```yaml
 mysql:
   userName: root
-  password: "123456"
   host: 127.0.0.1
   port: "3306"
   dbName: test_db
@@ -205,6 +206,12 @@ ui:
   showBorders: true
   showRowNumbers: true
 ```
+
+For CLI and agent commands, credentials come only from the environment
+(`SQLTUI_DSN_<ENGINE>`, or a `0600` file named by `SQLTUI_DSN_FILE`). `--dsn`
+is deprecated and rejected when it carries a plaintext password unless
+`--allow-plaintext-secret` is passed. `sqltui config init` writes a template
+without password fields.
 
 A `config.json` left over from an older version is migrated to `config.yaml`
 automatically on first start (the JSON file is kept, but no longer used).

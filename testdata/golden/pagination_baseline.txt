@@ -1,0 +1,10 @@
+# Pagination baseline (v6, recorded 2026-12-23)
+# Fixture: SQLite table t(id INTEGER PRIMARY KEY, v TEXT), 100 rows
+# Command pattern: sqltui query --driver sqlite --sqlite <db> --sql "SELECT id FROM t ORDER BY id LIMIT 10 OFFSET <n*10>"
+sqlite:
+  total_rows: 100
+  pages: 10
+  page_size: 10
+  observed_duplicates: 0
+  observed_missing: 0
+  page_without_order_by: REJECTED UNSTABLE_PAGINATION (exit=2)

@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sqltui.local/schema/v1/schema.schema.json",
+  "title": "sqltui schema output v1",
+  "type": "object",
+  "required": ["dialect", "schema", "tables", "schema_version"],
+  "properties": {
+    "dialect": {"type": "string"},
+    "schema": {"type": "string"},
+    "tables": {"type": "array", "items": {"type": "object", "required": ["name", "comment", "columns"]}},
+    "schema_version": {"type": "string"}
+  }
+}

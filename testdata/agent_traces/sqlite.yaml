@@ -1,0 +1,14 @@
+- name: sqlite-multi-step
+  steps:
+    - args: ["engines"]
+      exit: 0
+      contains: ['"engines"']
+    - args: ["lint", "--sql", "SELECT \"id\" FROM t", "--target", "all"]
+      exit: 0
+      contains: ['"portable":true']
+    - args: ["query", "--driver", "sqlite", "--sqlite", "${DB}", "--sql", "SELECT 1 AS ok"]
+      exit: 0
+      contains: ['"row_count":1', '"schema_version":"1"', '"timing"']
+    - args: ["query", "--driver", "sqlite", "--sqlite", "${DB}", "--sql", "DELETE FROM t"]
+      exit: 2
+      contains: ['SQL_REJECTED']

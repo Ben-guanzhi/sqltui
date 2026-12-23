@@ -7,10 +7,14 @@ Flags:
       --allow-plaintext-secret   allow deprecated --dsn with a plaintext password
       --connect-timeout string   connection timeout, e.g. 10s (or SQLTUI_CONNECT_TIMEOUT)
       --driver sqltui engines    engine id from sqltui engines (mysql, postgres, sqlserver, oracle, sqlite)
-      --dsn string               deprecated: connection string; use SQLTUI_DSN_<ENGINE> instead
+      --dsn string               deprecated: use SQLTUI_DSN_<ENGINE>; will be removed in v1.0
       --engine string            alias for --driver
+      --format string            output format: json or table (default "json")
   -h, --help                     help for schema
       --query-timeout string     query timeout, e.g. 30s (or SQLTUI_QUERY_TIMEOUT)
       --sample                   include the first 3 rows of the table
       --sqlite string            SQLite database file (with --driver sqlite)
       --table string             table name to inspect
+
+Global Flags:
+      --deadline string   global hard deadline, e.g. 30s (exit 4 on expiry)

@@ -81,7 +81,7 @@ func Connect(ctx context.Context, cfg Config) (*Backend, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, fmt.Errorf("sqlserver connect: invalid config: %w", err)
 	}
-	drv, err := dbcore.Open(ctx, cfg.ConnSpec(), dbcore.DefaultPoolConfig())
+	drv, err := dbcore.Open(ctx, cfg.ConnSpec(), db.PoolConfig())
 	if err != nil {
 		return nil, fmt.Errorf("sqlserver connect: %w", err)
 	}

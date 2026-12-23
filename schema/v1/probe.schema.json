@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sqltui.local/schema/v1/probe.schema.json",
+  "title": "sqltui probe output v1",
+  "type": "object",
+  "required": ["engines", "env", "sqlite_default_exists"],
+  "properties": {
+    "engines": {"type": "array"},
+    "env": {"type": "object"},
+    "sqlite_default_exists": {"type": "boolean"}
+  }
+}

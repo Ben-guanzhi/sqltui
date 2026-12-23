@@ -1,0 +1,21 @@
+# sqltui CLI 命令清单
+
+| 子命令 | 用途 | 主要 flags | 备注 |
+|---|---|---|---|
+| `query` | 只读查询 | `--driver/--engine`, `--sql/--sql-file`, `--sqlite`, `--format`, `--max-rows`, `--redact`, `--allow-expensive`, `--max-scan-rows`, `--strict`, `--deterministic`, `--profile`, `--slow-query-ms`, `--dsn` | `--dsn` 将在 v1.0 移除 |
+| `schema` | 表结构 | `--driver/--engine`, `--sqlite`, `--table`, `--sample`, `--dsn` | `--dsn` 将在 v1.0 移除 |
+| `explain` | 执行计划与代价 | `--driver/--engine`, `--sqlite`, `--sql`, `--dsn` | SQLite 如实返回 `estimated:false` |
+| `session` | NDJSON 会话 | `--driver/--engine`, `--sqlite`, `--format`, `--timeout`, `--session-timeout`, `--max-consecutive-errors`, `--dsn` | 仅支持 `ndjson` |
+| `dialects` | 方言矩阵 | `--format`, `--engine` | 只读 |
+| `dialectprobe` | 真实能力探针 | `--engine`, `--feature`, `--sqlite` | 结果缓存 testdata/dialects |
+| `lint` | 离线可移植性检查 | `--sql`, `--target` | hint 可应用 |
+| `engines` | 引擎发现 | `--format` | 输出冻结 |
+| `probe` | 环境探测 | `--format` | 不含凭据值 |
+| `doctor` | 环境诊断 | `--format`, `--live` | 不输出凭据 |
+| `version` | 版本信息 | `--format` | |
+| `plugin` | 插件管理 | `install/list` | 受信清单校验 |
+
+成本护栏覆盖范围：PostgreSQL / MySQL 用 EXPLAIN 估算代价（阈值 100000）；SQLite 对全表扫描估计行数（`--max-scan-rows`，默认 10000）；SQL Server 与 Oracle 暂不设成本护栏，依赖查询超时与账号权限。
+
+统一错误退出码：0 成功、1 用法/配置、2 只读/成本/分页拒绝、3 执行失败、4 超时。
+`--dsn` 已弃用并计划在 v1.0 移除；凭据统一通过 `SQLTUI_DSN_<ENGINE>` 注入。

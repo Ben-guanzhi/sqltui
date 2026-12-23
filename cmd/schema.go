@@ -22,6 +22,7 @@ type schemaCLIFlags struct {
 	queryTimeout         string
 	dsn                  string
 	allowPlaintextSecret bool
+	format               string
 }
 
 var schemaFlags schemaCLIFlags
@@ -48,6 +49,13 @@ var schemaCmd = &cobra.Command{
 		if err := configureTimeouts(cmd, schemaFlags.connectTimeout, schemaFlags.queryTimeout); err != nil {
 			return cliError(exitUsage, "用法错误: %v", err)
 		}
+		fmtName := strings.ToLower(strings.TrimSpace(schemaFlags.format))
+		if fmtName == "" {
+			fmtName = "json"
+		}
+		if fmtName != "json" && fmtName != "table" {
+			return cliError(exitUsage, "用法错误: schema --format 只支持 json 或 table")
+		}
 		conn := resolveCLIConnection(schemaFlags.driver, schemaFlags.engine, schemaFlags.sqlite, schemaFlags.dsn, schemaFlags.allowPlaintextSecret)
 		be, namespace, closeFn, err := conn.connect()
 		if err != nil {
@@ -60,7 +68,7 @@ var schemaCmd = &cobra.Command{
 			if schemaFlags.sample {
 				return cliError(exitRejected, "SQL 被拒绝: --sample 需要同时指定 --table <表名>")
 			}
-			return runSchemaList(be, namespace)
+			return runSchemaList(be, namespace, fmtName)
 		}
 		ns := namespace
 		if i := strings.Index(table, "."); i > 0 {
@@ -80,12 +88,13 @@ func init() {
 	f.StringVar(&schemaFlags.sqlite, "sqlite", "", "SQLite database file (with --driver sqlite)")
 	f.StringVar(&schemaFlags.connectTimeout, "connect-timeout", "", "connection timeout, e.g. 10s (or SQLTUI_CONNECT_TIMEOUT)")
 	f.StringVar(&schemaFlags.queryTimeout, "query-timeout", "", "query timeout, e.g. 30s (or SQLTUI_QUERY_TIMEOUT)")
-	f.StringVar(&schemaFlags.dsn, "dsn", "", "deprecated: connection string; use SQLTUI_DSN_<ENGINE> instead")
+	f.StringVar(&schemaFlags.dsn, "dsn", "", "deprecated: use SQLTUI_DSN_<ENGINE>; will be removed in v1.0")
+	f.StringVar(&schemaFlags.format, "format", "json", "output format: json or table")
 	f.BoolVar(&schemaFlags.allowPlaintextSecret, "allow-plaintext-secret", false, "allow deprecated --dsn with a plaintext password")
 	rootCmd.AddCommand(schemaCmd)
 }
 
-func runSchemaList(be db.Backend, namespace string) error {
+func runSchemaList(be db.Backend, namespace, fmtName string) error {
 	tables, err := be.Tables(namespace)
 	if err != nil {
 		return classifyQueryError(err)
@@ -107,6 +116,13 @@ func runSchemaList(be db.Backend, namespace string) error {
 			Comment: comments[name],
 			Columns: len(cols),
 		})
+	}
+	if fmtName == "table" {
+		fmt.Fprintln(os.Stdout, "name\tcolumns\tcomment")
+		for _, t := range out.Tables {
+			fmt.Fprintf(os.Stdout, "%s\t%d\t%s\n", t.Name, t.Columns, t.Comment)
+		}
+		return nil
 	}
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetEscapeHTML(false)

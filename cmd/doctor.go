@@ -17,6 +17,7 @@ import (
 
 var doctorFlags struct {
 	format string
+	live   bool
 }
 
 type doctorDSNFile struct {
@@ -34,14 +35,15 @@ type doctorConfig struct {
 }
 
 type doctorOutput struct {
-	OK       bool              `json:"ok"`
-	Engines  []EngineInfo      `json:"engines"`
-	Env      map[string]string `json:"env"`
-	DSNFile  doctorDSNFile     `json:"dsn_file"`
-	Config   doctorConfig      `json:"config"`
-	Plugins  map[string]bool   `json:"plugins"`
-	Manifest bool              `json:"plugin_manifest"`
-	Problems []string          `json:"problems"`
+	OK            bool              `json:"ok"`
+	Engines       []EngineInfo      `json:"engines"`
+	Env           map[string]string `json:"env"`
+	DSNFile       doctorDSNFile     `json:"dsn_file"`
+	Config        doctorConfig      `json:"config"`
+	Plugins       map[string]bool   `json:"plugins"`
+	Manifest      bool              `json:"plugin_manifest"`
+	Problems      []string          `json:"problems"`
+	AccountProbes []accountProbe    `json:"account_probes,omitempty"`
 }
 
 var doctorCmd = &cobra.Command{
@@ -50,6 +52,9 @@ var doctorCmd = &cobra.Command{
 	SilenceUsage:  true,
 	SilenceErrors: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if err := config.ValidateConfigFile(config.ConfigFile); err != nil {
+			return cliError(exitUsage, "[CONFIG_CORRUPT] 配置文件损坏: %s；请运行 sqltui config repair 从备份恢复（备份路径: %s.bak）: %v", config.ConfigFile, config.ConfigFile, err)
+		}
 		format := strings.ToLower(strings.TrimSpace(doctorFlags.format))
 		if format == "" {
 			format = "text"
@@ -58,6 +63,20 @@ var doctorCmd = &cobra.Command{
 			return cliError(exitUsage, "用法错误: doctor --format 只支持 text 或 json")
 		}
 		out := runDoctor()
+		if doctorFlags.live {
+			ctx, cancel := probeTimeout()
+			defer cancel()
+			for _, e := range []string{"mysql", "postgres", "sqlserver", "oracle", "sqlite"} {
+				p := probeReadOnlyAccount(ctx, e)
+				if p.Checked {
+					out.AccountProbes = append(out.AccountProbes, p)
+					if !p.ReadOnly {
+						out.Problems = append(out.Problems, "[WARN_NOT_READONLY_ACCOUNT] "+e+": "+p.Detail)
+						out.OK = false
+					}
+				}
+			}
+		}
 		if format == "json" {
 			enc := json.NewEncoder(cmd.OutOrStdout())
 			enc.SetEscapeHTML(false)
@@ -141,5 +160,6 @@ func runDoctor() doctorOutput {
 
 func init() {
 	doctorCmd.Flags().StringVar(&doctorFlags.format, "format", "text", "output format: text or json")
+	doctorCmd.Flags().BoolVar(&doctorFlags.live, "live", false, "also connect and probe whether the configured account is read-only")
 	rootCmd.AddCommand(doctorCmd)
 }

@@ -1,0 +1,11 @@
+﻿显示版本与契约版本信息
+
+Usage:
+  sqltui version [flags]
+
+Flags:
+      --format string   output format: table or json (default "table")
+  -h, --help            help for version
+
+Global Flags:
+      --deadline string   global hard deadline, e.g. 30s (exit 4 on expiry)

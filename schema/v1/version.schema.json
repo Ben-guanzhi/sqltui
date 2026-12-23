@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sqltui.local/schema/v1/version.schema.json",
+  "title": "sqltui version output v1",
+  "type": "object",
+  "required": ["version", "commit", "build_date", "go_version", "schema_version"],
+  "properties": {
+    "version": {"type": "string"}, "commit": {"type": "string"},
+    "build_date": {"type": "string"}, "go_version": {"type": "string"},
+    "schema_version": {"type": "string"}
+  }
+}

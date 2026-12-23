@@ -1,0 +1,19 @@
+﻿显示只读查询的执行计划与代价（不执行查询）
+
+Usage:
+  sqltui explain [flags]
+
+Examples:
+  sqltui explain --driver sqlite --sqlite app.db --sql "SELECT * FROM big"
+
+Flags:
+      --allow-plaintext-secret   allow deprecated --dsn
+      --driver sqltui engines    engine id from sqltui engines
+      --dsn string               deprecated: use SQLTUI_DSN_<ENGINE> (will be removed in v1.0)
+      --engine string            alias for --driver
+  -h, --help                     help for explain
+      --sql string               read-only SQL statement to explain
+      --sqlite string            SQLite database file
+
+Global Flags:
+      --deadline string   global hard deadline, e.g. 30s (exit 4 on expiry)

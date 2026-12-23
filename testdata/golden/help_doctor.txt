@@ -6,3 +6,7 @@ Usage:
 Flags:
       --format string   output format: text or json (default "text")
   -h, --help            help for doctor
+      --live            also connect and probe whether the configured account is read-only
+
+Global Flags:
+      --deadline string   global hard deadline, e.g. 30s (exit 4 on expiry)

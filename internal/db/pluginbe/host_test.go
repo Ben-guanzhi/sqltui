@@ -5,7 +5,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
+
+	"github.com/LinPr/sqltui/internal/db/pluginwire"
 )
 
 // 波 100 进程插件化的端到端契约：一个真正的子进程走完 banner 握手 →
@@ -87,5 +90,33 @@ func TestPluginDialRejectsWrongKind(t *testing.T) {
 	_, err := Dial(context.Background(), exe, ConnSpec{Kind: "postgres"})
 	if err == nil {
 		t.Fatal("a fake plugin must be refused for a postgres connection")
+	}
+}
+
+func TestBannerAPIVersionMismatch(t *testing.T) {
+	// Legacy plugin banner: no api_version field decodes to 0.
+	ban := pluginwire.Banner{Proto: pluginwire.ProtocolName, Version: pluginwire.ProtocolVersion, Kind: "fake", Name: "Legacy"}
+	err := validateBanner(ban, "old-plugin", "fake", HostVersion)
+	if err == nil || !strings.Contains(err.Error(), "PLUGIN_API_MISMATCH") || !strings.Contains(err.Error(), "legacy") {
+		t.Fatalf("legacy plugin must fail explicitly with PLUGIN_API_MISMATCH, got %v", err)
+	}
+	// Protocol version mismatch also carries the code and both versions.
+	ban.APIVersion = pluginwire.PluginAPIVersion
+	ban.Version = 99
+	err = validateBanner(ban, "old-plugin", "fake", HostVersion)
+	if err == nil || !strings.Contains(err.Error(), "PLUGIN_API_MISMATCH") || !strings.Contains(err.Error(), "v99") {
+		t.Fatalf("protocol mismatch must carry PLUGIN_API_MISMATCH, got %v", err)
+	}
+	// Min host version enforcement.
+	ban.Version = pluginwire.ProtocolVersion
+	ban.MinHostVersion = "99.0.0"
+	err = validateBanner(ban, "future-plugin", "fake", HostVersion)
+	if err == nil || !strings.Contains(err.Error(), "PLUGIN_API_MISMATCH") || !strings.Contains(err.Error(), "99.0.0") {
+		t.Fatalf("min_host_version mismatch must fail, got %v", err)
+	}
+	// Compatible current banner passes.
+	ban.MinHostVersion = "0.1.0"
+	if err := validateBanner(ban, "ok-plugin", "fake", HostVersion); err != nil {
+		t.Fatalf("compatible banner rejected: %v", err)
 	}
 }

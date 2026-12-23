@@ -39,9 +39,31 @@ var configInitCmd = &cobra.Command{
 	},
 }
 
+var configRepairFlags struct{ path string }
+
+var configRepairCmd = &cobra.Command{
+	Use:           "repair",
+	Short:         "从备份恢复损坏配置；无备份时生成无密码模板",
+	SilenceUsage:  true,
+	SilenceErrors: true,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		path := configRepairFlags.path
+		if path == "" {
+			path = config.ConfigFile
+		}
+		msg, err := config.RepairConfig(path)
+		if err != nil {
+			return cliError(exitFailed, "[WRITE_FAILED] 修复配置失败: %v", err)
+		}
+		fmt.Fprintf(cmd.OutOrStdout(), "%s: %s\n", path, msg)
+		return nil
+	},
+}
+
 func init() {
 	configInitCmd.Flags().StringVar(&configInitFlags.path, "path", "", "output path (default: sqltui config file)")
 	configInitCmd.Flags().BoolVar(&configInitFlags.force, "force", false, "overwrite an existing config file")
-	configCmd.AddCommand(configInitCmd)
+	configRepairCmd.Flags().StringVar(&configRepairFlags.path, "path", "", "config path to repair")
+	configCmd.AddCommand(configInitCmd, configRepairCmd)
 	rootCmd.AddCommand(configCmd)
 }

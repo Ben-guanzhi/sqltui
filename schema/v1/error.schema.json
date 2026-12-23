@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sqltui.local/schema/v1/error.schema.json",
+  "title": "sqltui structured error v1",
+  "type": "object",
+  "required": ["code", "exit_code", "hint", "retryable", "message"],
+  "properties": {
+    "code": {"type": "string"},
+    "exit_code": {"type": "integer"},
+    "hint": {"type": "string"},
+    "retryable": {"type": "boolean"},
+    "message": {"type": "string"},
+    "warnings": {"type": "array", "items": {"type": "string"}}
+  }
+}

@@ -6,3 +6,6 @@ Usage:
 Flags:
       --format string   output format: json or table (default "json")
   -h, --help            help for engines
+
+Global Flags:
+      --deadline string   global hard deadline, e.g. 30s (exit 4 on expiry)

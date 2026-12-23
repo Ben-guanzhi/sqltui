@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sqltui.local/schema/v1/query.schema.json",
+  "title": "sqltui query output v1",
+  "type": "object",
+  "required": ["columns", "rows", "row_count", "truncated", "elapsed_ms", "schema_version"],
+  "properties": {
+    "columns": {"type": "array", "items": {"type": "string"}},
+    "rows": {"type": "array", "items": {"type": "array"}},
+    "row_count": {"type": "integer"},
+    "truncated": {"type": "boolean"},
+    "elapsed_ms": {"type": "integer"},
+    "schema_version": {"type": "string"},
+    "suggested_action": {"type": "string"},
+    "warnings": {"type": "array", "items": {"type": "string"}},
+    "timing": {
+      "type": "object",
+      "required": ["connect_ms", "execute_ms", "serialize_ms", "total_ms"],
+      "properties": {
+        "connect_ms": {"type": "integer"},
+        "execute_ms": {"type": "integer"},
+        "serialize_ms": {"type": "integer"},
+        "total_ms": {"type": "integer"}
+      }
+    },
+    "bytes_estimate": {"type": "integer"}
+  }
+}

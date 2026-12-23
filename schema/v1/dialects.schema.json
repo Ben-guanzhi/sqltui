@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sqltui.local/schema/v1/dialects.schema.json",
+  "title": "sqltui dialects output v1",
+  "type": "object",
+  "required": ["schema_version", "engines"],
+  "properties": {
+    "schema_version": {"type": "string"},
+    "engines": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["pagination", "identifier_quote", "identifier_case", "null_sorting", "boolean_type", "features"]
+      }
+    }
+  }
+}

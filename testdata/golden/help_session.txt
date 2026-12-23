@@ -1,0 +1,26 @@
+﻿复用单个数据库连接的 NDJSON 会话（只读）
+
+Usage:
+  sqltui session [flags]
+
+Examples:
+  echo '{"op":"query","sql":"SELECT 1"}' | sqltui session --driver sqlite --sqlite app.db
+
+Flags:
+      --allow-plaintext-secret       allow deprecated --dsn with a plaintext password
+      --connect-timeout string       connection timeout, e.g. 10s
+      --driver sqltui engines        engine id from sqltui engines
+      --dsn string                   deprecated: use SQLTUI_DSN_<ENGINE>; will be removed in v1.0
+      --engine string                alias for --driver
+      --format string                session output format (ndjson) (default "ndjson")
+  -h, --help                         help for session
+      --max-consecutive-errors int   stop after this many consecutive errors (default 5)
+      --max-rows int                 maximum rows per query (max 1000) (default 200)
+      --query-timeout string         query timeout, e.g. 30s
+      --redact string                PII handling: off, pii (default: detect and warn only)
+      --session-timeout string       overall session timeout, e.g. 60s
+      --sqlite string                SQLite database file (with --driver sqlite)
+      --timeout string               per-statement timeout, e.g. 5s
+
+Global Flags:
+      --deadline string   global hard deadline, e.g. 30s (exit 4 on expiry)
