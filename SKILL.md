@@ -55,20 +55,8 @@ JSON：`{columns, rows, row_count, truncated, elapsed_ms, schema_version, sugges
 - 展示为 Markdown 表格，保留 `row_count` / `truncated` 提示
 
 ### Step 5 错误处置（优先错误码前缀）
-| 错误码 | 退出码 | 动作 |
-|---|---|---|
-| USAGE | 1 | 检查参数后修正 |
-| MISSING_ENV | 1 | 提示设置 `SQLTUI_DSN_<ENGINE>`，不降级 |
-| NO_TTY | 1 | 改用 `query` / `schema` 非交互命令 |
-| SQL_REJECTED | 2 | 改写为只读 SQL |
-| DRIVER_MISSING | 3 | 放弃该引擎，不重试 |
-| PLUGIN_UNTRUSTED | 3 | 使用受信插件清单中的官方插件 |
-| CONNECT_REFUSED | 3 | 提示启动数据库服务，可原样重试 1 次 |
-| AUTH_FAILED | 3 | 检查环境变量中的账号密码 |
-| UNKNOWN_TABLE | 3 | 先跑 `sqltui schema` 确认表名 |
-| QUERY_FAILED | 3 | 修正 SQL/权限后重试 |
-| TIMEOUT | 4 | 检查连接或缩小查询范围（阈值可配） |
-| ERROR | 1/3 | 查看具体错误并修正 |
+<!-- BEGIN GENERATED error-codes (go run ./tools/specgen) -->
+<!-- END GENERATED error-codes -->
 
 重试预算：同一查询最多 2 次尝试；仅 `CONNECT_REFUSED` 允许原样重试 1 次。
 `--format json` 时错误输出为 stderr 单行 JSON：`{code, exit_code, hint, retryable, message}`。

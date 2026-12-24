@@ -9,12 +9,27 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/LinPr/sqltui/internal/errcode"
 )
 
 func repoRoot(t *testing.T) string {
 	t.Helper()
 	_, file, _, _ := runtime.Caller(0)
 	return filepath.Dir(filepath.Dir(file))
+}
+
+// TestGeneratedDocsInSync keeps the error-code tables in AGENTS.md/SKILL.md
+// and docs/errors.md derived from internal/errcode. Regenerate with:
+// go run ./tools/specgen
+func TestGeneratedDocsInSync(t *testing.T) {
+	stale, err := errcode.Stale(repoRoot(t))
+	if err != nil {
+		t.Fatalf("check generated docs: %v", err)
+	}
+	if len(stale) > 0 {
+		t.Fatalf("generated docs out of sync: %s — run: go run ./tools/specgen", strings.Join(stale, ", "))
+	}
 }
 
 // TestSBOM asserts the generated SBOM exists and names the module.
@@ -124,7 +139,10 @@ func TestCoverage(t *testing.T) {
 		t.Fatalf("coverage baseline missing: %v", err)
 	}
 	s := string(raw)
-	for _, pkg := range []string{`"internal/readonly"`, `"internal/db"`, `"cmd"`} {
+	for _, pkg := range []string{
+		`"internal/readonly"`, `"internal/db"`, `"cmd"`,
+		`"internal/ui"`, `"internal/ui/popup"`, `"internal/ui/dbmode"`,
+	} {
 		if !strings.Contains(s, pkg) {
 			t.Errorf("coverage baseline missing package %s", pkg)
 		}

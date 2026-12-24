@@ -65,6 +65,9 @@ jobs:
           go run ./tools/sbomgen -out sbom.json
           git diff --exit-code -- sbom.json
 
+      - name: generated docs gate
+        run: go test ./cmd -run TestGeneratedDocsInSync -count=1 -v
+
       - name: govulncheck
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@latest

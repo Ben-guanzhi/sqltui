@@ -7,6 +7,8 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+
+	"github.com/LinPr/sqltui/internal/errcode"
 )
 
 type capabilityFlag struct {
@@ -116,8 +118,8 @@ func buildCapabilities() capabilitiesOutput {
 	}
 	sort.Slice(cmds, func(i, j int) bool { return cmds[i].Name < cmds[j].Name })
 	errs := []capabilityError{}
-	for code, info := range errorCodeRegistry {
-		errs = append(errs, capabilityError{Code: code, ExitCode: info.Exit, Hint: info.Hint, Retryable: info.Retry, Docs: "docs/errors.md#" + strings.ToLower(code)})
+	for code, info := range errcode.Registry {
+		errs = append(errs, capabilityError{Code: code, ExitCode: info.Exit, Hint: info.Hint, Retryable: info.Retryable, Docs: "docs/errors.md#" + strings.ToLower(code)})
 	}
 	sort.Slice(errs, func(i, j int) bool { return errs[i].Code < errs[j].Code })
 	return capabilitiesOutput{

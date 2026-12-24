@@ -23,7 +23,7 @@ Written in Go on top of Bubble Tea v2.
 - **Context-aware SQL completion** — tables after `FROM`, columns after
   `WHERE`, `alias.` resolution, functions, case-following
 - **Histogram & scatter plots** rendered right in the terminal
-- **Export** to csv, tsv, json, jsonl, parquet, markdown
+- **Export** to csv, tsv, json, jsonl, parquet, markdown, excel
 - **Copy & paste** — `y`/`Y` copy cell/row over OSC52 (works through SSH),
   bracketed paste into any input, terminal text selection stays untouched
 - **40+ built-in themes** with live preview (default: `sorbet`, a warm
@@ -99,10 +99,17 @@ sqltui postgres          # the form dials the plugin instead of a linked driver
 
 `sqltui <kind>` also accepts any discovered plugin kind that has no built-in
 subcommand. A kind with neither a built-in nor a plugin reports exactly what
-to put where. The `-tags extra_engines` build still links every driver
+to put where. Plugins are looked up beside the executable by default;
+`SQLTUI_PLUGIN_DIR` overrides that directory for discovery, `plugin list/install`
+and `doctor`, and a directory selected by the environment only loads plugins
+whose hashes are registered in `sqltui-plugins.sha256` (others fail with
+`PLUGIN_UNTRUSTED`). The `-tags extra_engines` build still links every driver
 in-process (compatibility path); the wire protocol (`internal/db/pluginwire`)
 is typed so a result's `int64` / `float64` / `time.Time` / `NULL` cells survive
-the round trip unchanged.
+the round trip unchanged. Database catalog SQL, identifier quoting, row limits
+and statement routing come from the shared `dbcore` kernel
+(`internal/db/core`); an engine wrapper only keeps its UI word, title and
+`FROM`-clause spelling.
 
 A connection form opens first (prefilled from the config file): `enter`
 connects, `tab`/arrows move between fields, `ctrl+s` saves, `esc` quits.
@@ -238,12 +245,57 @@ Logs go to `~/.config/sqltui/sqltui.log`.
 - The theme selector previews live as you move the highlight — `enter`
   keeps it, `esc` reverts to the previous theme.
 
-## Integration status (2026-10-23)
+## Headless CLI and agent automation
 
-Per the shared-kernel plan in [../WORKSPACE.md](../WORKSPACE.md), this client is a
-phase-2 candidate and is unchanged in this round. Next step: adapt the SQL engine
-to `dbcore.SQLDriver` and route identifier/paging/catalog text through
-`dbcore/sqltext`; file/parquet/excel loaders stay outside the relational core.
+Every runtime capability is also available without a TTY — designed for
+scripts and agents (see [`AGENTS.md`](./AGENTS.md) for the full usage contract
+and [`docs/cli.md`](./docs/cli.md) for the command list):
+
+```sh
+sqltui engines --format json     # which engines can dial, and why not
+sqltui probe --format json       # engines + credential env presence (no values)
+sqltui doctor --format json      # env, plugins, config permissions, plaintext risks
+sqltui schema --driver postgres  # catalog via SQLTUI_DSN_POSTGRES
+sqltui query --driver sqlite --sqlite app.db --sql "select 1" --format json
+sqltui query --driver mysql --sql-file q.sql --max-rows 100
+sqltui session --driver postgres # NDJSON session, per-statement read-only checks
+```
+
+Credentials for CLI commands come only from `SQLTUI_DSN_<ENGINE>` or the
+`0600` file named by `SQLTUI_DSN_FILE`. Query execution is read-only by
+default with independent layers: a dialect-aware SQL validator
+(`internal/readonly`, fail-closed tokenizer + deny lists), a database-side
+read-only session (`SET SESSION TRANSACTION READ ONLY`, `PRAGMA query_only`,
+`SET default_transaction_read_only`), a cost guard (`EXPLAIN` row threshold,
+`--allow-expensive`), opt-in PII redaction (`--redact pii`), and structured
+error codes with stable exit codes (1 usage/config, 2 rejected, 3 execution,
+4 timeout). `sqltui explain`, `lint`, `dialects` and `capabilities` round out
+the surface for offline analysis.
+
+## Development
+
+```sh
+task build       # versioned binary (cross-platform ldflags)
+task test        # go test ./...
+task lint        # golangci-lint (PRs gate only newly added issues)
+task docs        # regenerate docs/errors.md + AGENTS.md/SKILL.md from internal/errcode
+task sbom        # regenerate sbom.json (CI diffs it)
+task golden      # regenerate testdata/golden CLI snapshots
+task coldstart   # compare cold-start P95 against testdata/golden/coldstart.json
+```
+
+Large-file behavior, paging previews and `truncated` semantics are documented
+in [`docs/large_files.md`](./docs/large_files.md). The `scripts/*.ps1` files are
+Windows-only manual helpers; Taskfile tasks and `tools/*` are the
+cross-platform path.
+
+Design notes live in [`DESIGN.md`](./DESIGN.md), architecture decisions in
+[`docs/adr/`](./docs/adr), and the generated error-code reference in
+[`docs/errors.md`](./docs/errors.md). The full architectural picture: file
+readers/writers register by format; `data.Frame` is immutable; the embedded
+SQLite engine powers file-mode SQL; database engines wrap the shared `dbcore`
+kernel or run as `sqltui-plugin-<kind>` processes; the TUI is a tabbed frame
+stack with an overlay stack, wired through factories in `internal/ui/popup`.
 
 
 

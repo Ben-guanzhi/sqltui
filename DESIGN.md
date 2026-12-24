@@ -2,10 +2,11 @@
 
 sqltui is a terminal UI for viewing and querying tabular data. It has two modes:
 
-- **File mode** (`sqltui [files...]`): open data files (csv/tsv/dsv/json/jsonl/parquet/excel/sqlite/fwf/logfmt/markdown/html), browse them as tabs, run SQL against them via an embedded in-memory SQLite engine.
-- **Database mode** (`sqltui mysql|postgres|sqlserver|oracle|redis`): connect to a live database, browse tables, run statements. This preserves the project's original functionality.
+- **File mode** (`sqltui [files...]`): open data files (csv/tsv/dsv/json/jsonl/parquet/excel/sqlite/fwf/logfmt/markdown/html), browse them as tabs, run SQL against them via an embedded in-memory SQLite engine (`modernc.org/sqlite`, no CGO).
+- **Database mode** (`sqltui mysql|postgres|sqlserver|oracle|redis|openobserve`): connect to a live database, browse tables, run statements. SQL engines dial through the shared `dbcore` kernel (`internal/db/core`); engines not linked into the binary run as `sqltui-plugin-<kind>` child processes (`internal/db/pluginwire`).
+- **Headless mode** (`sqltui query|schema|session|explain|lint|dialects|engines|probe|doctor|capabilities|plugin|config`): the same connection/validation layers exposed as machine-readable CLI for scripts and agents (see `AGENTS.md` and `docs/cli.md`).
 
-Both modes share one UI: tabbed table viewer + row-detail sheet + command palette + overlays.
+All interactive modes share one UI: tabbed table viewer + row-detail sheet + command palette + overlays.
 
 ## Naming discipline
 
@@ -22,18 +23,38 @@ not "no violations exist".
 ## Directory layout
 
 ```
-cmd/                    cobra CLI: root (file mode) + mysql/postgres/sqlserver/oracle/redis/openobserve
+cmd/                    cobra CLI: root (file mode) + interactive engine subcommands
+                        + headless commands (query, schema, session, explain, lint,
+                        dialects, dialectprobe, engines, probe, doctor, capabilities,
+                        version, config, plugin, quickstart, account probes)
+                        + plugin entry points (sqltui-plugin-<kind>)
 internal/
-  data/                 Frame model (frame.go DONE) + infer.go, search.go, stats.go
-  query/                embedded SQL engine over frames + SQL autocompletion
-  reader/               format readers (reader.go, source.go DONE = contracts)
-  writer/               format writers (writer.go DONE = contract)
-  theme/                theme.go (DONE = contract) + builtin.go palettes
-  config/               config.go (existing JSON config, extend with ui section)
-  db/                   backend.go (DONE = contract) + mysqlbe/ postgresbe/ sqlserverbe/ oraclebe/ sqlitebe/ redisbe/
-  ui/                   bubbletea app: overlay.go (DONE = contract), app/tabs/pane/tableview/sheet/statusbar/searchbar/keymap
-    popup/              modal overlays (palette, query editor, exporter, ...)
+  data/                 Frame model (immutable once published; frame.go) + infer.go,
+                        search.go, stats.go, concat.go
+  query/                embedded SQLite engine over frames + SQL autocompletion
+  reader/               format readers (registry + Source/Paged contracts)
+  writer/               format writers (registry; CSV formula-injection guard)
+  theme/                theme.go contract + 43 built-in palettes
+  config/               YAML config, legacy JSON migration, validation/repair
+  errcode/              single-source error registry + generated-doc renderer
+  guard/                ExecuteGuarded: the one execution entry (read-only + cost/PII hooks)
+  readonly/             dialect-aware fail-closed read-only SQL validator
+  redact/               DSN/secret redaction for logs and history
+  history/              opt-in redacted query history
+  db/                   Backend/KVBackend capability interfaces (backend.go, backup.go)
+    core/               adapts dbcore.SQLDriver to db.Backend (catalog, routing, quoting)
+    pluginbe/           plugin host: spawn, verify manifest, process lifecycle
+    pluginwire/         NDJSON wire protocol with typed cells (int64/float64/bool/time/NULL)
+    pluginsdk/          helper SDK for plugin entry points
+    mysqlbe/ sqlitebe/  linked engine wrappers (thin)
+    postgresbe/ sqlserverbe/ oraclebe/ redisbe/  plugin/extra_engines wrappers
+    oobe/               built-in OpenObserve HTTP/SSE client
+  ui/                   bubbletea app: overlay.go contract, app, pane, tableview, sheet,
+                        statusbar, searchbar, keymap, compositor, hooks (AppContext/Factories)
+    popup/              modal overlays registered through one explicit registry
+    dbmode/             connection form, schema browser, redis browser, plugin routing
     plot/               histogram + scatter rendering
+tools/                  sbomgen, specgen, coldstartcheck, readonlycheck
 ```
 
 ## Bubble Tea v2 cheatsheet (VERIFIED — training data may be stale)
@@ -47,14 +68,16 @@ internal/
 - Overlay compositing: render base view, then splice the overlay box into its center manually (helper in ui package); v2.0.8 has no public layer API.
 - Check any uncertain API with `go doc charm.land/bubbletea/v2 <Symbol>` before use.
 
-## Core contracts (already written — do not change signatures without need)
+## Core contracts
 
-- `data.Frame` / `data.Column` / `data.DType`: columnar table; cell values are exactly `nil | string | int64 | float64 | bool | time.Time`.
-- `reader.Reader.Read(*Source, Options) ([]NamedFrame, error)`; register via `reader.Register(format, r)` in `init()`.
+- `data.Frame` / `data.Column` / `data.DType`: columnar table; cell values are exactly `nil | string | int64 | float64 | bool | time.Time`. Once published a frame is immutable — cell storage is unexported, transforms return new frames, and `AppendRow` is build-time only. Caches (fold/width) key on frame identity. `Frame.Truncated` marks a row-capped frame and must be surfaced on export.
+- `reader.Reader.Read(*Source, Options) ([]NamedFrame, error)`; register via `reader.Register(format, r)` in `init()`. `reader.Paged` lets oversized paged formats open a bounded preview instead of materializing.
 - `writer.Writer.Write(io.Writer, *data.Frame, Options) error`; register via `writer.Register`.
 - `theme.Palette` (pure data) → `theme.New` derives all lipgloss styles.
-- `db.Backend` (SQL engines) and `db.KVBackend` (redis) over `data.Frame`.
-- `ui.Overlay { Update(tea.Msg) (Overlay, tea.Cmd); View(w, h int, th *theme.Theme) string }`; close by returning `ui.CloseOverlay` cmd; errors via `ui.ErrorMsg`; toasts via `ui.ToastMsg`.
+- `db.Backend` (SQL engines) and `db.KVBackend` (KV) plus capability interfaces (`MultiRunner`, `Namespaced`, `Paged`, `BoundRunner`, `ContextRunner`, `Canceler`, `BrowseBackend`, `ErBackend`, `DumpBackend`/`BackupBackend`, `Quoter`/`Escaper`, `TableTargeter`, ...). UI and CLI discover capabilities by type assertion instead of widening `Backend`.
+- `db/pluginwire`: NDJSON request/response with `ProtocolVersion=1` and `PluginAPIVersion=2`; each cell is explicitly type-tagged so JSON cannot collapse `int64`/`float64`/`time.Time`/`NULL`.
+- `errcode.Registry`: single source for `{Exit, Hint, Retryable}`; CLI structured errors, `sqltui capabilities`, generated `docs/errors.md` and the agent-spec tables (`docs/agent_spec.md.in` → `AGENTS.md`/`SKILL.md`) all derive from it (`go run ./tools/specgen`).
+- `ui.Overlay { Update(tea.Msg) (Overlay, tea.Cmd); View(w, h int, th *theme.Theme) string }`; close by returning `ui.CloseOverlay` cmd; errors via `ui.ErrorMsg`; toasts via `ui.ToastMsg`. Overlays are constructed through `ui.Factories` (popup's explicit `Register()`).
 
 ## UI specification
 
@@ -127,17 +150,19 @@ frame • `reloadconfig` • `help` • `quit`
 
 - Subcommand opens a **connection form overlay** (prefilled from config, ctrl+s saves) on top of an empty workspace.
 - On connect: schema browser lists namespaces/tables; selecting a table loads `SELECT * ... LIMIT 200` into a new tab.
-- Supported databases:
-  - **MySQL**: `sqltui mysql` - uses go-sql-driver/mysql driver
-  - **PostgreSQL**: `sqltui postgres` - uses jackc/pgx driver
-  - **SQL Server**: `sqltui sqlserver` - uses microsoft/go-mssqldb driver
-  - **Oracle**: `sqltui oracle` - uses sijms/go-ora driver (pure Go, no Oracle Client required)
-  - **Redis**: `sqltui redis` - uses redis/go-redis driver
-  - **OpenObserve**: `sqltui openobserve` (alias `oo`) - built-in HTTP/SSE client
-    (`internal/db/oobe/`), lists streams in the schema browser and shows
-    dashboards; no go driver, talks HTTP + SSE directly
-- `:query` runs against the live backend (not the embedded engine). Non-query statements show rows-affected as a toast.
-- Redis: key browser grouped by type as the schema overlay; selecting a key shows its rendered value in a sheet; `:query` prompt executes raw redis commands, result shown as pretty JSON in a sheet. Command completion from `redisbe.CommandHelps`.
+- Supported databases and their default dial route:
+  - **SQLite**: file mode (no subcommand) or `query --driver sqlite --sqlite`; built in via `modernc.org/sqlite`
+  - **MySQL**: `sqltui mysql`; go-sql-driver/mysql linked in the default binary
+  - **PostgreSQL**: `sqltui postgres`; process plugin by default (`jackc/pgx` inside the plugin)
+  - **SQL Server**: `sqltui sqlserver`; process plugin; retains cross-database browsing
+  - **Oracle**: `sqltui oracle`; process plugin (`sijms/go-ora`, pure Go, no Oracle Client required)
+  - **Redis**: `sqltui redis`; process plugin; KV browser and 230+ command completion
+  - **OpenObserve**: `sqltui openobserve` (alias `oo`); built-in HTTP/SSE client (`internal/db/oobe/`), no driver
+- Plugin model: one child process per connection, `sqltui-plugin-<kind>` discovered beside the executable or in `SQLTUI_PLUGIN_DIR`; each connection dies with its process, so a driver crash is contained to one tab. Hash pins live in `sqltui-plugins.sha256`; env-selected directories load only registered plugins (`PLUGIN_UNTRUSTED` otherwise). Engine availability is reported by the route actually dialled: `plugin_missing` (fixable by installing a plugin) vs `driver_missing` (not repairable in this build). `-tags extra_engines` links every driver in-process as a compatibility path.
+- Kernel split: catalog SQL, statement routing (including `RETURNING` and `DESC/DESCRIBE`), identifier quoting, literals and row limits live in `dbcore` and are adapted once by `internal/db/core`. Per-engine wrappers keep only the UI engine word, title, `FROM` spelling, `CurrentNS` and `LastInsertID` visibility.
+- `:query` runs against the live backend (not the embedded engine). Non-query statements show rows-affected as a toast. Dangerous statements go through a risk-confirmation overlay (`confirmrisk`).
+- Redis: key browser grouped by type as the schema overlay; selecting a key shows its rendered value in a sheet; `:query` prompt executes raw redis commands, result shown as pretty JSON in a sheet.
+- Recent capability-backed overlays: data dictionary (`:dict`), index browser/delete (`:indexes`), data generation (`:gendata`), SQL snippets (`:snip`/`:snips`), server sessions/terminate (`:procs`), server variables (`:vars`), favorites, backup/restore, ER diagram, multi-result tabs for statements returning several result sets. Command completion from `redisbe.CommandHelps`.
 
 ## CLI (file mode flags)
 
@@ -158,8 +183,20 @@ Selected theme + border/row-number toggles persist in the YAML config
 (`~/.config/sqltui/config.yaml`, new `ui` section). A legacy `config.json`
 next to it is migrated on load and left in place.
 
+## Headless CLI and safety model
+
+- Credentials for CLI commands come only from `SQLTUI_DSN_<ENGINE>` or the `0600` file named by `SQLTUI_DSN_FILE`; `--dsn` with a plaintext password is deprecated and rejected (`INSECURE_DSN`) unless `--allow-plaintext-secret` is explicit. Outputs are redacted (`internal/redact`); history is opt-in and redacted.
+- Query execution has independent layers: (1) `internal/readonly.Validate` — fail-closed tokenizer/structure checks plus per-dialect deny lists and bypass corpus; (2) `internal/guard.ExecuteGuarded` — the single execution entry used by CLI and the TUI query editor, also applying the cost guard; (3) database-side read-only session (`SET SESSION TRANSACTION READ ONLY`, `SET default_transaction_read_only = on`, `PRAGMA query_only = 1`, `SET TRANSACTION READ ONLY`; SQL Server has no session mode and relies on account permissions); (4) cost guard (`EXPLAIN` row threshold / `--allow-expensive`); (5) `--redact off|pii` (warn by default, redact on request).
+- Structured errors: `{code, exit_code, hint, retryable, message}` on stderr with `--format json`; exit codes 1 usage/config, 2 rejected, 3 execution, 4 timeout; all codes and hints come from `internal/errcode`.
+- Determinism/pagination checks (`--strict`, `--deterministic`), timing/profile fields, `session` NDJSON protocol, JSON schema files in `schema/v1/`, and `sqltui explain`.
+- `sqltui doctor --live` probes configured accounts for write privileges and setup session read-only where possible.
+
 ## Testing & verification
 
-Every package lands with `go vet`-clean code and unit tests where logic is
-non-trivial (inference, search, engine, readers, writers). `go build ./...`
-must stay green after every phase.
+- CI (`.github/workflows/ci.yml`): `gofmt`, `go vet`, `go build`, SBOM diff gate, generated-doc sync gate, `govulncheck`, cold-start P95 regression (≤20%), governance tests (SBOM/license/complexity/coverage), agent-trace replay, full `go test ./...`, golden contract gate, and PR-diff-only `golangci-lint`.
+- Golden snapshots (`testdata/golden/`, refreshed by `go run ./tools/gengolden` / `task golden` with a pinned empty plugin dir) cover help text, `engines`/`probe`/`doctor`/`version`/`capabilities`/`dialects`/`lint` JSON, query and schema samples, and cold-start baselines.
+- `schema/v1/*.schema.json` validate machine-readable outputs (`TestJSONSchema`, `TestGoldenAgainstSchema`).
+- Read-only validator has a bypass corpus (`testdata/readonly_bypass/`) and a dedicated `tools/readonlycheck` live harness.
+- Coverage baselines (`testdata/golden/coverage_baseline.json`) include `internal/readonly`, `internal/db`, `cmd`, `internal/ui`, `internal/ui/popup` and `internal/ui/dbmode`.
+- 22 benchmarks cover cold start, query RSS limits, completion scaling, and UI render/width-cache hotspots.
+- Every package stays `go build ./...` green; new code must meet the complexity ceiling in `TestComplexity`.
