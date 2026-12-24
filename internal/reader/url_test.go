@@ -78,6 +78,63 @@ func TestFromURLHTTPError(t *testing.T) {
 	}
 }
 
+// TestFromURLSizeLimit verifies both the Content-Length fast path and the
+// streamed-body guard (when the header lies or is absent).
+func TestFromURLSizeLimit(t *testing.T) {
+	reader.SetMaxURLBytes(16)
+	t.Cleanup(func() { reader.SetMaxURLBytes(0) })
+
+	cases := []struct {
+		name     string
+		declared int64
+		body     string
+	}{
+		{"content-length", 64, "a,b\n1,2\n3,4\n"},
+		{"body-exceeds", -1, "a,b\n1,2\n3,4\n5,6\n7,8\n"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tc.declared >= 0 {
+					w.Header().Set("Content-Length", "64")
+					w.WriteHeader(http.StatusOK)
+				} else {
+					// Force chunked framing: no Content-Length header.
+					w.(http.Flusher).Flush()
+				}
+				w.Write([]byte(tc.body))
+			}))
+			defer srv.Close()
+
+			src, err := reader.FromURL(srv.URL + "/big.csv")
+			if err == nil {
+				src.Cleanup()
+				t.Fatal("want error for oversized response")
+			}
+			if !strings.Contains(err.Error(), "too large") {
+				t.Fatalf("error = %q, want size-limit error", err)
+			}
+		})
+	}
+
+	// A response exactly at the limit still succeeds.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("1234567890123456"))
+	}))
+	defer srv.Close()
+	src, err := reader.FromURL(srv.URL + "/ok.csv")
+	if err != nil {
+		t.Fatalf("exact-limit response rejected: %v", err)
+	}
+	defer src.Cleanup()
+	b, err := src.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(b) != "1234567890123456" {
+		t.Errorf("downloaded = %q", b)
+	}
+}
 func TestFromURLFollowsRedirect(t *testing.T) {
 	const body = "x\n1\n"
 	var srv *httptest.Server
