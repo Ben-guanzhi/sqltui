@@ -1,1 +1,1 @@
-﻿{"columns":["ok"],"rows":[[1]],"row_count":1,"truncated":false,"elapsed_ms":0,"schema_version":"1","timing":{"connect_ms":31,"execute_ms":0,"serialize_ms":0,"total_ms":31},"bytes_estimate":99}
+﻿{"columns":["ok"],"rows":[[1]],"row_count":1,"truncated":false,"elapsed_ms":0,"schema_version":"1","timing":{"connect_ms":8,"execute_ms":0,"serialize_ms":0,"total_ms":8},"bytes_estimate":99}
