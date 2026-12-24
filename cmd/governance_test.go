@@ -115,12 +115,14 @@ func TestComplexity(t *testing.T) {
 					return true
 				})
 				// Existing legacy hotspots are explicitly grandfathered; new code must stay <=20.
-				legacy := strings.Contains(path, "cli_conn.go") || strings.Contains(path, "query.go") ||
-					strings.Contains(path, "plugin.go") || strings.Contains(path, "config.go") ||
-					strings.Contains(path, "account_probe.go") || strings.Contains(path, "internal\\ui") ||
-					strings.Contains(path, "internal\\reader") || strings.Contains(path, "internal\\data") ||
-					strings.Contains(path, "internal\\query") || strings.Contains(path, "readonly.go") ||
-					strings.Contains(path, "dsn.go")
+				// Compare slash-normalized paths so the exemption holds on Windows and Linux CI alike.
+				slash := filepath.ToSlash(path)
+				legacy := strings.Contains(slash, "cli_conn.go") || strings.Contains(slash, "query.go") ||
+					strings.Contains(slash, "plugin.go") || strings.Contains(slash, "config.go") ||
+					strings.Contains(slash, "account_probe.go") || strings.Contains(slash, "internal/ui") ||
+					strings.Contains(slash, "internal/reader") || strings.Contains(slash, "internal/data") ||
+					strings.Contains(slash, "internal/query") || strings.Contains(slash, "readonly.go") ||
+					strings.Contains(slash, "dsn.go")
 				if c > 20 && !legacy {
 					t.Errorf("complexity %d > 20 in %s:%s", c, path, fn.Name.Name)
 				}
