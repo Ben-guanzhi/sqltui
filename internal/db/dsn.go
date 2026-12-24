@@ -123,10 +123,10 @@ type DSNParts struct {
 
 // ParseDSN parses the DSN forms documented for each built-in engine:
 //
-//	mysql:     user:pass@tcp(host:port)/db[?params]
-//	postgres:  postgres://user:pass@host:port/db?sslmode=disable
-//	sqlserver: sqlserver://user:pass@host:port?database=db
-//	oracle:    oracle://user:pass@host:port/service
+//	mysql:     <user>:<pass>@tcp(host:port)/db[?params]
+//	postgres:  postgres://<user>:<pass>@host:port/db?sslmode=disable
+//	sqlserver: sqlserver://<user>:<pass>@host:port?database=db
+//	oracle:    oracle://<user>:<pass>@host:port/service
 //
 // Parse errors never embed the raw DSN, so a malformed string cannot leak a
 // password through the error message.
@@ -154,7 +154,7 @@ func parseMySQLDSN(s string) (DSNParts, error) {
 	}
 	idx := strings.LastIndex(s, "@tcp(")
 	if idx < 0 {
-		return DSNParts{}, fmt.Errorf("expected mysql DSN like user:pass@tcp(host:port)/db")
+		return DSNParts{}, fmt.Errorf("expected mysql DSN like <user>:<pass>@tcp(host:port)/db")
 	}
 	userinfo := s[:idx]
 	rest := s[idx+len("@tcp("):]
@@ -194,7 +194,7 @@ func parseMySQLDSN(s string) (DSNParts, error) {
 func parseURLDSN(engine, raw string) (DSNParts, error) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme == "" || u.Host == "" {
-		return DSNParts{}, fmt.Errorf("expected URL-style DSN like scheme://user:pass@host:port/db")
+		return DSNParts{}, fmt.Errorf("expected URL-style DSN like scheme://<user>:<pass>@host:port/db")
 	}
 	scheme := strings.ToLower(u.Scheme)
 	defPort, defDB, defSSL := "", "", ""

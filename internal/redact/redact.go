@@ -26,11 +26,11 @@ func MaskDSN(dsn string) string {
 	if s == "" {
 		return "<dsn redacted>"
 	}
-	// URL forms: scheme://user:pass@host...
+	// URL forms: scheme://<user>:<pass>@host...
 	if m := reURLPass.FindStringSubmatch(s); m != nil {
 		return reURLPass.ReplaceAllString(s, "${1}${2}:***@")
 	}
-	// MySQL classic: user:pass@tcp(host:port)/db or @unix(/path)/db
+	// MySQL classic: <user>:<pass>@tcp(host:port)/db or @unix(/path)/db
 	if strings.Contains(s, "@tcp(") || strings.Contains(s, "@unix(") {
 		if m := reMyPass.FindStringSubmatch(s); m != nil {
 			return reMyPass.ReplaceAllString(s, "${1}:***@${3}(")
@@ -46,7 +46,7 @@ func MaskDSN(dsn string) string {
 	if strings.Contains(s, "=") && reKeyPass.MatchString(s) {
 		return reKeyPass.ReplaceAllString(s, "${1}=***")
 	}
-	// Bare user:pass@host (no scheme/tcp) fallback.
+	// Bare <user>:<pass>@host (no scheme/tcp) fallback.
 	if at := strings.LastIndex(s, "@"); at > 0 {
 		head := s[:at]
 		if colon := strings.Index(head, ":"); colon > 0 {
