@@ -19,3 +19,6 @@ gate10.txt
 
 # Runtime UI artifacts: test/normal runs rewrite these in place.
 /internal/ui/popup/history.json
+
+# Local coverage output
+/.cov/
