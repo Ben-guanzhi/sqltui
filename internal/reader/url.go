@@ -12,6 +12,22 @@ import (
 // urlTimeout bounds a whole download.
 const urlTimeout = 60 * time.Second
 
+// maxURLBytes caps how much a URL download may spool to disk before failing.
+// It matches the default --max-bytes load ceiling so an unbounded response
+// cannot exhaust the temp disk; Content-Length is checked before creating the
+// spool file and the body is bounded in case the header is absent or wrong.
+var maxURLBytes int64 = 1 << 30 // 1 GiB
+
+// SetMaxURLBytes overrides the URL download cap (0 restores the default).
+// Exposed for tests that need to exercise the size guard without a 1 GiB body.
+func SetMaxURLBytes(n int64) {
+	if n <= 0 {
+		maxURLBytes = 1 << 30
+		return
+	}
+	maxURLBytes = n
+}
+
 // IsURL reports whether s looks like an http(s) URL.
 func IsURL(s string) bool {
 	l := strings.ToLower(s)
@@ -36,15 +52,24 @@ func FromURL(rawurl string) (*Source, error) {
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("download %s: %s", rawurl, resp.Status)
 	}
+	if resp.ContentLength > maxURLBytes {
+		return nil, fmt.Errorf("download %s: response too large (%d bytes > %d)", rawurl, resp.ContentLength, maxURLBytes)
+	}
 
 	tmp, err := os.CreateTemp("", "sqltui-url-*")
 	if err != nil {
 		return nil, err
 	}
-	if _, err := io.Copy(tmp, resp.Body); err != nil {
+	n, err := io.Copy(tmp, io.LimitReader(resp.Body, maxURLBytes+1))
+	if err != nil {
 		tmp.Close()
 		os.Remove(tmp.Name())
 		return nil, fmt.Errorf("download %s: %w", rawurl, err)
+	}
+	if n > maxURLBytes {
+		tmp.Close()
+		os.Remove(tmp.Name())
+		return nil, fmt.Errorf("download %s: response too large (> %d bytes)", rawurl, maxURLBytes)
 	}
 	if err := tmp.Close(); err != nil {
 		os.Remove(tmp.Name())

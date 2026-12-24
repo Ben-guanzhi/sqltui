@@ -34,6 +34,18 @@ var LogFile = dataPath + "/sqltui.log"
 // on load (see migrateLegacyConfig) and left in place.
 var ConfigFile = dataPath + "/config.yaml"
 
+// Dir returns the canonical sqltui state directory. It mirrors dataPath so
+// all runtime state (redaction policy, history, snippets, usability metrics)
+// lives beside config.yaml on both Windows and Unix.
+func Dir() string {
+	return dataPath
+}
+
+// StatePath resolves a file name inside the canonical state directory.
+func StatePath(name string) string {
+	return filepath.Join(dataPath, name)
+}
+
 type MysqlConfig struct {
 	UserName string `json:"userName" yaml:"userName"`
 	Password string `json:"password" yaml:"password"`
@@ -591,11 +603,7 @@ func WriteOobeSummaryColumns(cols []string) error {
 	})
 }
 
-// UsabilityPath 返回可用性指标的落盘路径（S-01）：用户配置目录下的
-// usability.ndjson，与其它 sqltui 状态同处；无法取目录时退回当前目录。
+// UsabilityPath 返回可用性指标的落盘路径（S-01），与其它 sqltui 状态同处。
 func UsabilityPath() string {
-	if dir, err := os.UserConfigDir(); err == nil && dir != "" {
-		return filepath.Join(dir, "sqltui", "usability.ndjson")
-	}
-	return "usability.ndjson"
+	return StatePath("usability.ndjson")
 }

@@ -6,10 +6,10 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 
+	"github.com/LinPr/sqltui/internal/config"
 	"github.com/LinPr/sqltui/internal/data"
 	"github.com/LinPr/sqltui/internal/db"
 	"github.com/LinPr/sqltui/internal/readonly"
@@ -23,9 +23,10 @@ var knownDialects = map[string]bool{"mysql": true, "postgres": true, "sqlite": t
 
 func ValidateReadOnly(dialect, sql string) error {
 	if !knownDialects[strings.ToLower(strings.TrimSpace(dialect))] {
-		// Non-SQL/test/plugin backends have their own protocol; the built-in
-		// read-only dialect guard applies to the five SQL engines.
-		return nil
+		// Fail closed: an unrecognized SQL dialect has no validated read-only
+		// grammar, so allowing arbitrary statements through would open a write
+		// path whenever a plugin reports an unknown kind.
+		return fmt.Errorf("[SQL_REJECTED] unknown dialect %q for read-only validation", dialect)
 	}
 	if err := readonly.Validate(dialect, sql); err != nil {
 		return fmt.Errorf("[SQL_REJECTED] %v", err)
@@ -118,17 +119,13 @@ type RedactPolicy struct {
 	Force bool   `yaml:"force"`
 }
 
-// PolicyMode loads the optional redaction policy from
-// ~/.config/sqltui/redact.yaml (or SQLTUI_REDACT_CONFIG). An absent file is
-// simply "": detection remains warn-only.
+// PolicyMode loads the optional redaction policy from the canonical sqltui
+// state directory (or SQLTUI_REDACT_CONFIG). An absent file is simply "":
+// detection remains warn-only.
 func PolicyMode() string {
 	path := strings.TrimSpace(os.Getenv("SQLTUI_REDACT_CONFIG"))
 	if path == "" {
-		dir, err := os.UserConfigDir()
-		if err != nil {
-			return ""
-		}
-		path = filepath.Join(dir, "sqltui", "redact.yaml")
+		path = config.StatePath("redact.yaml")
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {

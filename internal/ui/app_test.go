@@ -43,6 +43,90 @@ func newTestApp(t *testing.T) *App {
 	return a
 }
 
+// TestDispatchHelpers exercises the extracted dispatch helpers directly so a
+// refactor of App.dispatch cannot silently strand a keybinding.
+func TestDispatchHelpers(t *testing.T) {
+	a := newTestApp(t)
+	p := a.pane()
+	f := p.Current()
+
+	// Column zoom in/out (ActColFocus).
+	a.dispatchModes(ActColFocus, p, f, f.NumRows(), f.NumCols())
+	if !p.ColZoomed || len(p.TableCols) != 1 {
+		t.Fatalf("enterColZoom: zoomed=%v cols=%v", p.ColZoomed, p.TableCols)
+	}
+	a.dispatchModes(ActColFocus, p, f, f.NumRows(), f.NumCols())
+	if p.ColZoomed {
+		t.Fatal("exitColZoom did not restore")
+	}
+	// Empty frame guard.
+	if _, handled := a.dispatchModes(ActColFocus, p, f, f.NumRows(), 0); !handled {
+		t.Fatal("ActColFocus must be handled even with 0 columns")
+	}
+
+	// Sheet / filter / back / sheet-down / json-view.
+	a.dispatchModes(ActSheet, p, f, f.NumRows(), f.NumCols())
+	if p.Mode != ModeSheet {
+		t.Fatalf("ActSheet mode = %v", p.Mode)
+	}
+	a.dispatchModes(ActSheetDown, p, f, f.NumRows(), f.NumCols())
+	if p.SheetField != 1 {
+		t.Fatalf("ActSheetDown field = %d, want 1", p.SheetField)
+	}
+	a.dispatchModes(ActSheetUp, p, f, f.NumRows(), f.NumCols())
+	if p.SheetField != 0 {
+		t.Fatalf("ActSheetUp field = %d, want 0", p.SheetField)
+	}
+	a.dispatchModes(ActSheetFilter, p, f, f.NumRows(), f.NumCols())
+	if !p.SheetFiltering {
+		t.Fatal("ActSheetFilter did not enable filtering")
+	}
+	a.dispatchModes(ActJsonView, p, f, f.NumRows(), f.NumCols())
+	if p.Mode != ModeJsonView {
+		t.Fatalf("ActJsonView mode = %v", p.Mode)
+	}
+	a.dispatchModes(ActBack, p, f, f.NumRows(), f.NumCols())
+	if p.Mode != ModeTable {
+		t.Fatalf("ActBack mode = %v", p.Mode)
+	}
+	if _, handled := a.dispatchModes("noop", p, f, f.NumRows(), f.NumCols()); handled {
+		t.Fatal("unrelated action must not be handled by dispatchModes")
+	}
+
+	// Inline edit path.
+	p.Mode = ModeSheet
+	if cmd := a.dispatchEdit(p, f, f.NumRows(), f.NumCols()); cmd != nil || !p.SheetEditing {
+		t.Fatalf("dispatchEdit: editing=%v cmd=%v", p.SheetEditing, cmd)
+	}
+	p.SheetEditing = false
+
+	// Undo cancels a pending edit or delete.
+	a.pendingEdit = &PendingEdit{}
+	a.dispatchUndo()
+	if a.pendingEdit != nil || p.SheetEditing {
+		t.Fatal("dispatchUndo did not cancel pending edit")
+	}
+	a.pendingDelete = &PendingDelete{}
+	a.dispatchUndo()
+	if a.pendingDelete != nil {
+		t.Fatal("dispatchUndo did not cancel pending delete")
+	}
+	a.dispatchUndo() // nothing pending
+
+	// Refresh uses the file-mode fallback toast.
+	if cmd := a.dispatchRefresh(); cmd == nil {
+		t.Fatal("dispatchRefresh returned no command")
+	}
+
+	// Global actions work on an app with tabs.
+	if cmd, handled := a.dispatchGlobal(ActQuit); !handled || cmd == nil {
+		t.Fatal("ActQuit must be handled globally")
+	}
+	if _, handled := a.dispatchGlobal(ActUp); handled {
+		t.Fatal("ActUp must not be handled globally")
+	}
+}
+
 func TestAppNavigationAndView(t *testing.T) {
 	a := newTestApp(t)
 

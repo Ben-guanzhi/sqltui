@@ -19,6 +19,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/LinPr/sqltui/internal/config"
 )
 
 // Snippet 是一条用户命名的可复用 SQL 块。
@@ -38,11 +40,7 @@ var (
 
 // snippetPath 是片段文件的位置（与 history.json 同目录）。
 func snippetPath() string {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		dir = "."
-	}
-	return filepath.Join(dir, "sqltui", "snippets.json")
+	return config.StatePath("snippets.json")
 }
 
 // loadSnippetsIfCold 首次访问时读盘（后续走内存，写时再落盘）。

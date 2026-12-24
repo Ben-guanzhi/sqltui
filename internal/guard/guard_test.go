@@ -47,12 +47,12 @@ func (f *fakeBackend) ColumnIndexTypes(string, string) (map[string]string, error
 func (f *fakeBackend) Close() error { return nil }
 
 func TestValidateReadOnlyUnknownDialect(t *testing.T) {
-	// Unknown dialects pass through unchanged (plugin/test backends).
-	if err := ValidateReadOnly("plugin", "DELETE FROM t"); err != nil {
-		t.Fatalf("unknown dialect should pass through: %v", err)
+	// Unknown dialects fail closed: no read-only grammar means no execution.
+	if err := ValidateReadOnly("plugin", "DELETE FROM t"); err == nil {
+		t.Fatal("unknown dialect should be rejected")
 	}
-	if err := ValidateReadOnly("", "SELECT 1"); err != nil {
-		t.Fatalf("empty dialect should pass through: %v", err)
+	if err := ValidateReadOnly("", "SELECT 1"); err == nil {
+		t.Fatal("empty dialect should be rejected")
 	}
 }
 

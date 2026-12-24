@@ -1,9 +1,9 @@
 package dbmode
 
 // 波 100 续（sqltui 进程插件化）：非内置引擎改为「exe 旁的进程插件」——
-// 每个连接起一个 sqltui-plugin-<kind> 进程，spec 走 argv[1]，Close 时进程
-// 回收。默认构建不再需要 -tags extra_engines 就能扩展引擎；插件不存在或
-// 握手失败时给出可操作提示（怎么放、放哪里）。
+// 每个连接起一个 sqltui-plugin-<kind> 进程，spec 走 stdin 首行（不经 argv，
+// 密码不进进程列表），Close 时进程回收。默认构建不再需要 -tags extra_engines
+// 就能扩展引擎；插件不存在或握手失败时给出可操作提示（怎么放、放哪里）。
 //
 // 这是 §49 的 build-tag 版之上的运行时化：dialHook 先查插件目录，命中就
 // 用 pluginbe.Dial 起进程；未命中再回落 extra_engines 的内置 dial（若该

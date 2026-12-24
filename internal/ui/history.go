@@ -15,6 +15,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/LinPr/sqltui/internal/config"
 )
 
 // maxHistory 是历史文件的条数上限：文件不能无限膨胀。
@@ -32,12 +34,9 @@ type HistoryRec struct {
 	Fav  bool   `json:"fav,omitempty"`
 }
 
-// historyPath 是历史文件的落盘位置（用户配置目录下的 sqltui/history.json）。
+// historyPath 是历史文件的落盘位置（与 config.yaml 同目录）。
 func historyPath() string {
-	if dir, err := os.UserConfigDir(); err == nil && dir != "" {
-		return filepath.Join(dir, "sqltui", "history.json")
-	}
-	return "history.json"
+	return config.StatePath("history.json")
 }
 
 // historyMu 串行化历史文件的读写（执行可能并发）。

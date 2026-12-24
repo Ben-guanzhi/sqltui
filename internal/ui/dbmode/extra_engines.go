@@ -3,8 +3,9 @@
 package dbmode
 
 // 波 100 插件化的 extra_engines 构建：postgres/redis/sqlserver/oracle 四个
-// 引擎随二进制编译（它们的 be 包各自引 dbcore 的驱动并注册 factory）。默认
-// 构建没有这个 tag——二进制里只有 mysql/sqlite，体积小一半以上。
+// 引擎的进程内后端随二进制编译（form 的 dial 可直接调用）。默认构建没有这个
+// tag——这些引擎走 exe 旁的 sqltui-plugin-<kind> 进程插件；mysql/sqlite/SQLite
+// 文件模式与 openobserve 始终内置。
 
 import (
 	"context"

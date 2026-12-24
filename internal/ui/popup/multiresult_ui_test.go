@@ -36,7 +36,7 @@ func TestQxRunCmdMultiBackend(t *testing.T) {
 	be := &qxMultiBackend{sets: []*dbcore.QueryResult{first, second}}
 	ctx := &qxCtx{backend: be, base: "test"}
 
-	cmd := qxRunCmd(ctx, "SELECT 1; SELECT 'Alice'", func(f *data.Frame) tea.Msg {
+	cmd := qxRunCmd(ctx, "SELECT 1", func(f *data.Frame) tea.Msg {
 		return ui.ApplyFrameMsg{Frame: f, Crumb: "query"}
 	})
 	msg := cmd()

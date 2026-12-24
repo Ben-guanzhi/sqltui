@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/LinPr/sqltui/internal/config"
 	"github.com/LinPr/sqltui/internal/redact"
 )
 
@@ -31,16 +32,9 @@ func Disabled() bool {
 	return true
 }
 
-// DefaultPath returns the per-user history file path.
+// DefaultPath returns the per-user history file path in the canonical state dir.
 func DefaultPath() (string, error) {
-	if dir, err := os.UserConfigDir(); err == nil && dir != "" {
-		return filepath.Join(dir, "sqltui", "history.ndjson"), nil
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(home, ".config", "sqltui", "history.ndjson"), nil
+	return config.StatePath("history.ndjson"), nil
 }
 
 // Append writes one redacted entry to path. It creates the directory with 0700

@@ -48,12 +48,18 @@ func (c *qxCtx) PendingEdit() *ui.PendingEdit     { return nil }
 func (c *qxCtx) PendingDelete() *ui.PendingDelete { return nil }
 
 type qxFakeBackend struct {
+	kind string
 	last string
 	res  db.Result
 	err  error
 }
 
-func (b *qxFakeBackend) Kind() string  { return "test" }
+func (b *qxFakeBackend) Kind() string {
+	if b.kind != "" {
+		return b.kind
+	}
+	return "sqlite"
+}
 func (b *qxFakeBackend) Title() string { return "test" }
 func (b *qxFakeBackend) Run(stmt string) (db.Result, error) {
 	b.last = stmt
@@ -305,7 +311,7 @@ func TestQxRunRouting(t *testing.T) {
 
 	// Backend exec result.
 	be.res = db.Result{Exec: &db.ExecResult{RowsAffected: 7}}
-	f, info, _, err, _ = qxRun(ctx, "DELETE FROM t")
+	f, info, _, err, _ = qxRun(ctx, "SELECT 1")
 	if err != nil || f != nil || info == nil || info.rowsAffected != 7 {
 		t.Fatalf("backend exec: f=%v info=%+v err=%v", f, info, err)
 	}
@@ -349,7 +355,7 @@ func TestQxRunCmdMessages(t *testing.T) {
 	}
 
 	be := &qxFakeBackend{res: db.Result{Exec: &db.ExecResult{RowsAffected: 3}}}
-	msgs = qxDrain(qxRunCmd(&qxCtx{backend: be}, "UPDATE t SET x=1", onFrame))
+	msgs = qxDrain(qxRunCmd(&qxCtx{backend: be}, "SELECT 1", onFrame))
 	toast, ok := qxFindMsg[ui.ToastMsg](msgs)
 	// 波 97：toast 带耗时后缀「· Nms」。
 	if !ok || !strings.HasPrefix(toast.Text, "3 rows affected · ") {

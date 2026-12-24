@@ -639,48 +639,40 @@ func (a *App) handleSearchKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return a, nil
 }
 
-// dispatch executes a semantic action from the keymap.
-func (a *App) dispatch(action, key string) tea.Cmd {
-	p := a.pane()
-	var f *data.Frame
-	if p != nil {
-		f = p.Current()
-	}
-	nrows, ncols := 0, 0
-	if f != nil {
-		nrows, ncols = f.NumRows(), f.NumCols()
-	}
-
+// dispatchGlobal handles actions that work even without an active pane/frame.
+// It returns (cmd, handled): handled=false means the action needs a pane.
+func (a *App) dispatchGlobal(action string) (tea.Cmd, bool) {
 	switch action {
-	// global
 	case ActQuit:
-		return tea.Quit
+		return tea.Quit, true
 	case ActHelp:
-		return a.runCommand("help", "")
+		return a.runCommand("help", ""), true
 	case ActPalette:
-		return a.runCommand("palette", "")
+		return a.runCommand("palette", ""), true
 	case ActTabSwitch:
-		return a.runCommand("tabs", "")
+		return a.runCommand("tabs", ""), true
 	case ActPrevTab:
 		if len(a.tabs) > 1 {
 			a.active = (a.active - 1 + len(a.tabs)) % len(a.tabs)
 		}
+		return nil, true
 	case ActNextTab:
 		if len(a.tabs) > 1 {
 			a.active = (a.active + 1) % len(a.tabs)
 		}
+		return nil, true
 	case ActEscBack:
 		// Handled before the pane check: on an empty db-mode workspace esc
 		// reopens the connection form.
-		return a.escBack()
+		return a.escBack(), true
 	}
+	return nil, false
+}
 
-	if p == nil || f == nil {
-		return nil
-	}
-
+// dispatchTableNav handles cursor/expansion actions; handled=false means the
+// action belongs to the main dispatch switch.
+func (a *App) dispatchTableNav(action string, p *Pane, nrows, ncols int) bool {
 	switch action {
-	// table navigation
 	case ActUp:
 		p.Table.Move(-1, nrows)
 	case ActDown:
@@ -709,177 +701,133 @@ func (a *App) dispatch(action, key string) tea.Cmd {
 		p.Table.LastCol(ncols)
 	case ActExpand:
 		p.Table.ToggleExpanded()
-	case ActEdit:
-		// Toggle inline edit on the cursored sheet field. Only meaningful in
-		// sheet mode; in table mode e is unbound. While already editing, e is
-		// a no-op (esc cancels, ctrl+s commits).
-		if p.Mode != ModeSheet || f == nil || nrows == 0 || ncols == 0 {
-			return nil
-		}
-		if p.SheetEditing {
-			return nil
-		}
-		// SheetField is an index into the filter's matched set, not the frame:
-		// editing the raw index while a filter is active would read (and then
-		// ctrl+s write) a different column than the one on screen.
-		col := sheetActiveCol(f, p.SheetField, p.SheetFilter.String())
-		if col < 0 {
-			return nil
-		}
-		val := f.CellString(p.Table.Sel(), col)
-		p.SheetEdit = NewLineInput(val)
-		p.SheetEditing = true
-		p.SheetValOff = 0
+	default:
+		return false
+	}
+	return true
+}
+
+// dispatchNextPage advances an OpenObserve page or a SQL browse window.
+func (a *App) dispatchNextPage() tea.Cmd {
+	if a.backend == nil {
 		return nil
-	case ActRefresh:
-		if a.backend != nil {
-			if tw, ok := a.backend.(db.TimeWindowResetter); ok {
-				tw.ResetTimeWindow()
+	}
+	if oobe, ok := a.backend.(db.Paged); ok {
+		// End-of-data probe: the last fetch came back short — a page
+		// short of the page size, including an empty one — so the next
+		// offset is past the end. Walking there issues a full SSE round
+		// trip that returns nothing, silently. The probe is 0 before
+		// the first fetch, so Fetched keeps that initial state from
+		// blocking paging; any later zero is a real empty page.
+		if oobe.Fetched() && oobe.LastHits() < oobe.GetPageSize() {
+			return a.setToast("已是最后一页")
+		}
+		oobe.SetPage(oobe.GetPage() + 1)
+		return a.runCommand("refreshtable", "")
+	}
+	// SQL tables: load the next window (keyset when the table has a
+	// single sort key, OFFSET otherwise) instead of re-fetching.
+	if bb, ok := a.backend.(db.BrowseBackend); ok {
+		if st := a.activeBrowse(); st != nil && !st.done {
+			req := &db.BrowsePageRequest{
+				After: st.after,
+				Page:  st.page + 1,
+				Limit: TableFetchLimit,
 			}
+			st := st
+			return func() tea.Msg {
+				// The ctx lives inside the Cmd closure: a defer in dispatch
+				// fires the moment dispatch returns the command — before the
+				// runtime runs it — and BrowsePage received an already-cancelled
+				// context (green tests hid this: the fake ignores ctx).
+				ctx, cancel := context.WithTimeout(context.Background(), browsePageTimeout)
+				defer cancel()
+				res, err := bb.BrowsePage(ctx, st.ns, st.table, req)
+				return BrowsePageMsg{st: st, res: res, err: err}
+			}
+		}
+		// The pane is not a browsable table (a query result, a panel):
+		// there is no page walk to be "at the end of", so stay silent
+		// like ActPrevPage's equivalent — the old toast claimed "last
+		// page" for a pane that never paged.
+		if st := a.activeBrowse(); st != nil && st.done {
+			return a.setToast("已是最后一页")
+		}
+	}
+	return nil
+}
+
+// dispatchPrevPage steps back an OpenObserve page or moves the cursor one
+// window up within the already-loaded SQL rows.
+func (a *App) dispatchPrevPage(nrows int) tea.Cmd {
+	if a.backend == nil {
+		return nil
+	}
+	if oobe, ok := a.backend.(db.Paged); ok {
+		if oobe.GetPage() > 0 {
+			oobe.SetPage(oobe.GetPage() - 1)
 			return a.runCommand("refreshtable", "")
 		}
-		if a.kv != nil {
-			return a.setToast("use r in the key browser to rescan")
+		return a.setToast("已是第一页")
+	}
+	// SQL 表：已加载的窗口行都在 base frame 里，< 就地把光标上移
+	// 一窗（与 > 的服务端续读对称）；已在顶时如实反馈，不再静默。
+	if p := a.pane(); p != nil {
+		before := p.Table.Sel()
+		p.Table.Move(-TableFetchLimit, nrows)
+		if p.Table.Sel() == before {
+			return a.setToast("已在第一页")
 		}
-		return a.setToast("use :import to reload") // file mode fallback
-	case ActJsonView:
-		if p != nil && p.Mode == ModeSheet {
-			p.JsonViewOff = 0
-			p.Mode = ModeJsonView
-		}
-		return nil
-	case ActToggleSelect:
-		if p != nil && f != nil && nrows > 0 {
-			p.Table.ToggleSelect(p.Table.Sel())
-		}
-		return nil
-	case ActDelete:
-		return a.startDelete()
-	case ActUndo:
-		// S-02 single-undo-gesture: undo the pending edit or pending delete
-		// while it waits for confirmation (the TUI's only pre-commit state).
-		if a.pendingEdit != nil {
-			if p := a.pane(); p != nil {
-				p.SheetEditing = false
-			}
-			a.pendingEdit = nil
-			return a.setToast("undo: edit canceled")
-		}
-		if a.pendingDelete != nil {
-			a.pendingDelete = nil
-			if p := a.pane(); p != nil {
-				p.Table.ClearSelect()
-			}
-			return a.setToast("undo: delete canceled")
-		}
-		return a.setToast("nothing to undo")
-	case ActNextPage:
-		if a.backend != nil {
-			if oobe, ok := a.backend.(db.Paged); ok {
-				// End-of-data probe: the last fetch came back short — a page
-				// short of the page size, including an empty one — so the next
-				// offset is past the end. Walking there issues a full SSE round
-				// trip that returns nothing, silently. The probe is 0 before
-				// the first fetch, so Fetched keeps that initial state from
-				// blocking paging; any later zero is a real empty page.
-				if oobe.Fetched() && oobe.LastHits() < oobe.GetPageSize() {
-					return a.setToast("已是最后一页")
-				}
-				oobe.SetPage(oobe.GetPage() + 1)
-				return a.runCommand("refreshtable", "")
-			}
-			// SQL tables: load the next window (keyset when the table has a
-			// single sort key, OFFSET otherwise) instead of re-fetching.
-			if bb, ok := a.backend.(db.BrowseBackend); ok {
-				if st := a.activeBrowse(); st != nil && !st.done {
-					req := &db.BrowsePageRequest{
-						After: st.after,
-						Page:  st.page + 1,
-						Limit: TableFetchLimit,
-					}
-					st := st
-					return func() tea.Msg {
-						// The ctx lives inside the Cmd closure: a defer in dispatch
-						// fires the moment dispatch returns the command — before the
-						// runtime runs it — and BrowsePage received an already-cancelled
-						// context (green tests hid this: the fake ignores ctx).
-						ctx, cancel := context.WithTimeout(context.Background(), browsePageTimeout)
-						defer cancel()
-						res, err := bb.BrowsePage(ctx, st.ns, st.table, req)
-						return BrowsePageMsg{st: st, res: res, err: err}
-					}
-				}
-				// The pane is not a browsable table (a query result, a panel):
-				// there is no page walk to be "at the end of", so stay silent
-				// like ActPrevPage's equivalent — the old toast claimed "last
-				// page" for a pane that never paged.
-				if st := a.activeBrowse(); st != nil && st.done {
-					return a.setToast("已是最后一页")
-				}
-				return nil
-			}
-		}
-		return nil
-	case ActPrevPage:
-		if a.backend != nil {
-			if oobe, ok := a.backend.(db.Paged); ok {
-				if oobe.GetPage() > 0 {
-					oobe.SetPage(oobe.GetPage() - 1)
-					return a.runCommand("refreshtable", "")
-				}
-				return a.setToast("已是第一页")
-			}
-			// SQL 表：已加载的窗口行都在 base frame 里，< 就地把光标上移
-			// 一窗（与 > 的服务端续读对称）；已在顶时如实反馈，不再静默。
-			if p := a.pane(); p != nil {
-				before := p.Table.Sel()
-				p.Table.Move(-TableFetchLimit, nrows)
-				if p.Table.Sel() == before {
-					return a.setToast("已在第一页")
-				}
-			}
-			return nil
-		}
-		return nil
+	}
+	return nil
+}
 
+// exitColZoom restores saved TableCols and cursor position.
+func exitColZoom(p *Pane, ncols int) {
+	p.ColZoomed = false
+	p.TableCols = p.savedTableCols
+	p.savedTableCols = nil
+	p.HScroll = 0
+	// Restore column cursor to where it was before zoom.
+	targetCols := len(p.TableCols)
+	if targetCols == 0 {
+		targetCols = ncols
+	}
+	p.Table.SetColCursor(p.savedColCursor, targetCols)
+}
+
+// enterColZoom zooms into the column under the cursor.
+func enterColZoom(p *Pane) {
+	cur := p.Table.ColCursor()
+	originalIdx := cur
+	if len(p.TableCols) > 0 && cur < len(p.TableCols) {
+		originalIdx = p.TableCols[cur]
+	}
+	p.savedTableCols = p.TableCols
+	p.savedColCursor = cur // save sub-frame cursor position
+	p.ColZoomed = true
+	p.TableCols = []int{originalIdx}
+	p.HScroll = 0
+}
+
+// dispatchModes handles sheet/zoom/column-focus mode switches.
+func (a *App) dispatchModes(action string, p *Pane, f *data.Frame, nrows, ncols int) (tea.Cmd, bool) {
+	switch action {
 	case ActColFocus:
 		if ncols == 0 {
-			return nil
+			return nil, true
 		}
 		if p.ColZoomed {
-			// Exit zoom: restore saved TableCols and cursor position.
-			p.ColZoomed = false
-			p.TableCols = p.savedTableCols
-			p.savedTableCols = nil
-			p.HScroll = 0
-			// Restore column cursor to where it was before zoom.
-			targetCols := len(p.TableCols)
-			if targetCols == 0 {
-				targetCols = ncols
-			}
-			p.Table.SetColCursor(p.savedColCursor, targetCols)
+			exitColZoom(p, ncols)
 		} else {
-			// Zoom into the column under the cursor.
-			cur := p.Table.ColCursor()
-			originalIdx := cur
-			if len(p.TableCols) > 0 && cur < len(p.TableCols) {
-				originalIdx = p.TableCols[cur]
-			}
-			p.savedTableCols = p.TableCols
-			p.savedColCursor = cur // save sub-frame cursor position
-			p.ColZoomed = true
-			p.TableCols = []int{originalIdx}
-			p.HScroll = 0
+			enterColZoom(p)
 		}
-		return nil
-
+		return nil, true
 	case ActOobeCols:
 		if a.backend != nil && a.backend.Kind() == "openobserve" {
-			return a.runCommand("oobecols", "")
+			return a.runCommand("oobecols", ""), true
 		}
-		return nil
-
-	// mode switches
+		return nil, true
 	case ActSheet:
 		if nrows > 0 {
 			p.Mode = ModeSheet
@@ -895,22 +843,24 @@ func (a *App) dispatch(action, key string) tea.Cmd {
 			// DType fallback ("str" on mysql). Skipped when the cache is already
 			// populated or in file mode (no backend -> warmColumnMeta is nil).
 			if a.backend != nil && a.columnMetaFor(p.Title) == nil {
-				return a.warmColumnMeta(p.Title)
+				return a.warmColumnMeta(p.Title), true
 			}
 		}
+		return nil, true
 	case ActSheetFilter:
 		// "/" enters filter input with a fresh buffer. While already filtering
 		// this is never reached: handleKey routes to handleSheetFilterKey
 		// before dispatch, so a literal "/" lands as a printable rune.
 		p.SheetFilter = LineInput{}
 		p.SheetFiltering = true
-		return nil
+		return nil, true
 	case ActBack:
 		p.Mode = ModeTable
+		return nil, true
 	case ActSheetDown, ActSheetUp:
 		matched := sheetMatchedCols(f, p.SheetFilter.String())
 		if len(matched) == 0 {
-			return nil
+			return nil, true
 		}
 		delta := 1
 		if action == ActSheetUp {
@@ -925,30 +875,63 @@ func (a *App) dispatch(action, key string) tea.Cmd {
 			p.SheetEdit = LineInput{}
 		}
 		a.edgeFollowSheet(f, p)
+		return nil, true
+	case ActJsonView:
+		if p != nil && p.Mode == ModeSheet {
+			p.JsonViewOff = 0
+			p.Mode = ModeJsonView
+		}
+		return nil, true
+	}
+	return nil, false
+}
+
+// dispatchRefresh reloads the active table or reports how to do it.
+func (a *App) dispatchRefresh() tea.Cmd {
+	if a.backend != nil {
+		if tw, ok := a.backend.(db.TimeWindowResetter); ok {
+			tw.ResetTimeWindow()
+		}
+		return a.runCommand("refreshtable", "")
+	}
+	if a.kv != nil {
+		return a.setToast("use r in the key browser to rescan")
+	}
+	return a.setToast("use :import to reload") // file mode fallback
+}
+
+// dispatchCopy handles clipboard actions.
+func (a *App) dispatchCopy(action string, p *Pane, f *data.Frame, nrows, ncols int) (tea.Cmd, bool) {
+	switch action {
 	case ActCopy:
 		text := rowClipboardText(f, p.Table.Sel())
-		return tea.Batch(tea.SetClipboard(text), a.setToast("copied to clipboard"))
+		return tea.Batch(tea.SetClipboard(text), a.setToast("copied to clipboard")), true
 	case ActCopyCell:
 		if nrows == 0 || ncols == 0 {
-			return nil
+			return nil, true
 		}
 		c := clamp(p.Table.ColCursor(), 0, ncols-1)
 		r := clamp(p.Table.Sel(), 0, nrows-1)
 		return tea.Batch(
 			tea.SetClipboard(f.CellString(r, c)),
 			a.setToast("copied cell "+f.Columns[c].Name),
-		)
+		), true
 	case ActCopyRow:
 		if nrows == 0 {
-			return nil
+			return nil, true
 		}
 		r := clamp(p.Table.Sel(), 0, nrows-1)
 		return tea.Batch(
 			tea.SetClipboard(rowClipboardText(f, r)),
 			a.setToast(fmt.Sprintf("copied row %d", r+1)),
-		)
+		), true
+	}
+	return nil, false
+}
 
-	// searches / commands
+// dispatchSearch handles search and command invocations.
+func (a *App) dispatchSearch(action, key string, p *Pane, f *data.Frame) (tea.Cmd, bool) {
+	switch action {
 	case ActFuzzy:
 		if len(p.TableCols) > 0 {
 			p.HScroll = 0
@@ -956,16 +939,117 @@ func (a *App) dispatch(action, key string) tea.Cmd {
 		} else {
 			a.search.Start(f, true)
 		}
+		return nil, true
 	case ActExact:
 		a.search.Start(f, false)
+		return nil, true
 	case ActInfo:
-		return a.runCommand("info", "")
+		return a.runCommand("info", ""), true
 	case ActGoto:
-		return a.runCommand("goto", key)
-
-	// stack / tabs
+		return a.runCommand("goto", key), true
 	case ActPop:
-		return a.pop()
+		return a.pop(), true
+	}
+	return nil, false
+}
+
+// dispatchEdit opens inline editing of the active sheet field.
+func (a *App) dispatchEdit(p *Pane, f *data.Frame, nrows, ncols int) tea.Cmd {
+	// Toggle inline edit on the cursored sheet field. Only meaningful in
+	// sheet mode; in table mode e is unbound. While already editing, e is
+	// a no-op (esc cancels, ctrl+s commits).
+	if p.Mode != ModeSheet || f == nil || nrows == 0 || ncols == 0 {
+		return nil
+	}
+	if p.SheetEditing {
+		return nil
+	}
+	// SheetField is an index into the filter's matched set, not the frame:
+	// editing the raw index while a filter is active would read (and then
+	// ctrl+s write) a different column than the one on screen.
+	col := sheetActiveCol(f, p.SheetField, p.SheetFilter.String())
+	if col < 0 {
+		return nil
+	}
+	val := f.CellString(p.Table.Sel(), col)
+	p.SheetEdit = NewLineInput(val)
+	p.SheetEditing = true
+	p.SheetValOff = 0
+	return nil
+}
+
+// dispatchUndo cancels a pending edit or delete before it commits.
+func (a *App) dispatchUndo() tea.Cmd {
+	// S-02 single-undo-gesture: undo the pending edit or pending delete
+	// while it waits for confirmation (the TUI's only pre-commit state).
+	if a.pendingEdit != nil {
+		if p := a.pane(); p != nil {
+			p.SheetEditing = false
+		}
+		a.pendingEdit = nil
+		return a.setToast("undo: edit canceled")
+	}
+	if a.pendingDelete != nil {
+		a.pendingDelete = nil
+		if p := a.pane(); p != nil {
+			p.Table.ClearSelect()
+		}
+		return a.setToast("undo: delete canceled")
+	}
+	return a.setToast("nothing to undo")
+}
+
+// dispatch executes a semantic action from the keymap.
+func (a *App) dispatch(action, key string) tea.Cmd {
+	if cmd, handled := a.dispatchGlobal(action); handled {
+		return cmd
+	}
+	p := a.pane()
+	var f *data.Frame
+	if p != nil {
+		f = p.Current()
+	}
+	nrows, ncols := 0, 0
+	if f != nil {
+		nrows, ncols = f.NumRows(), f.NumCols()
+	}
+
+	if p == nil || f == nil {
+		return nil
+	}
+	if a.dispatchTableNav(action, p, nrows, ncols) {
+		return nil
+	}
+	if cmd, handled := a.dispatchModes(action, p, f, nrows, ncols); handled {
+		return cmd
+	}
+	if cmd, handled := a.dispatchCopy(action, p, f, nrows, ncols); handled {
+		return cmd
+	}
+	if cmd, handled := a.dispatchSearch(action, key, p, f); handled {
+		return cmd
+	}
+	if action == ActEdit {
+		return a.dispatchEdit(p, f, nrows, ncols)
+	}
+	if action == ActRefresh {
+		return a.dispatchRefresh()
+	}
+
+	switch action {
+	case ActToggleSelect:
+		if p != nil && f != nil && nrows > 0 {
+			p.Table.ToggleSelect(p.Table.Sel())
+		}
+		return nil
+	case ActDelete:
+		return a.startDelete()
+	case ActUndo:
+		return a.dispatchUndo()
+	case ActNextPage:
+		return a.dispatchNextPage()
+	case ActPrevPage:
+		return a.dispatchPrevPage(nrows)
 	}
 	return nil
 }

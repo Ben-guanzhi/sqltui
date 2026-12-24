@@ -27,6 +27,20 @@ func useTempConfig(t *testing.T) string {
 	return dir
 }
 
+func TestStatePathFollowsDataPath(t *testing.T) {
+	dir := useTempConfig(t)
+	if got := Dir(); got != dir {
+		t.Fatalf("Dir() = %q, want %q", got, dir)
+	}
+	want := filepath.Join(dir, "redact.yaml")
+	if got := StatePath("redact.yaml"); got != want {
+		t.Fatalf("StatePath = %q, want %q", got, want)
+	}
+	if got := UsabilityPath(); got != filepath.Join(dir, "usability.ndjson") {
+		t.Fatalf("UsabilityPath = %q", got)
+	}
+}
+
 func TestUIConfigRoundtrip(t *testing.T) {
 	useTempConfig(t)
 

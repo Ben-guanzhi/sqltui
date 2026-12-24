@@ -26,9 +26,9 @@ func TestQxExplainSQLPrefixesSQLite(t *testing.T) {
 
 func TestQxExplainSQLBackendKind(t *testing.T) {
 	ctx := qxFileCtx(t)
-	ctx.backend = &qxFakeBackend{}
-	// qxFakeBackend.Kind() 是定值 "test"，不在内核方言表 → 期望报错而不是
-	// 静默按原语句跑（不支持的引擎必须显式失败）。
+	ctx.backend = &qxFakeBackend{kind: "test"}
+	// 内核不识别的引擎方言 → 期望报错而不是静默按原语句跑
+	// （不支持的引擎必须显式失败）。
 	if _, err := qxExplainSQL(ctx, "SELECT 1"); err == nil {
 		t.Error("unknown dialect must error, not run plain")
 	}

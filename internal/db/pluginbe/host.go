@@ -27,7 +27,7 @@ import (
 )
 
 // ConnSpec is a connection's dial parameters — the same fields the form
-// collects. A plugin decodes it from argv[1] to open its own handle.
+// collects. A plugin decodes it from stdin's first line to open its own handle.
 type ConnSpec struct {
 	Kind     string `json:"kind"`
 	Host     string `json:"host"`
