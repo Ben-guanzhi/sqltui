@@ -11,7 +11,10 @@
 | `lint` | 离线可移植性检查 | `--sql`, `--target` | hint 可应用 |
 | `engines` | 引擎发现 | `--format` | 输出冻结 |
 | `probe` | 环境探测 | `--format` | 不含凭据值 |
+| `capabilities` | 机器可读的能力与命令清单 | `--format` | 与 --help 同源 |
+| `config` | 配置管理 | `init` | 生成不含密码字段的配置模板 |
 | `doctor` | 环境诊断 | `--format`, `--live` | 不输出凭据 |
+| `quickstart` | 引擎快速入门 | `--engine` | 显示 DSN、env 与常见错误 |
 | `version` | 版本信息 | `--format` | |
 | `plugin` | 插件管理 | `install/list` | 受信清单校验 |
 
