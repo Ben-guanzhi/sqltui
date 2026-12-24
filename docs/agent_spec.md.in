@@ -98,10 +98,10 @@ IFS= read -rsp "SQLTUI_DSN_MYSQL: " SQLTUI_DSN_MYSQL; echo; export SQLTUI_DSN_MY
 ```
 DSN 格式：
 ```text
-mysql     user:pass@tcp(host:port)/db
-postgres  postgres://user:pass@host:port/db?sslmode=disable
-sqlserver sqlserver://user:pass@host:port?database=db
-oracle    oracle://user:pass@host:port/service
+mysql     <user>:<pass>@tcp(host:port)/db
+postgres  postgres://<user>:<pass>@host:port/db?sslmode=disable
+sqlserver sqlserver://<user>:<pass>@host:port?database=db
+oracle    oracle://<user>:<pass>@host:port/service
 ```
 
 ## 7. 每次查询后自检
