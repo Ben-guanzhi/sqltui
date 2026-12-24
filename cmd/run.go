@@ -10,7 +10,7 @@ import (
 	"github.com/LinPr/sqltui/internal/query"
 	"github.com/LinPr/sqltui/internal/reader"
 	"github.com/LinPr/sqltui/internal/ui"
-	_ "github.com/LinPr/sqltui/internal/ui/popup" // register overlay factories
+	"github.com/LinPr/sqltui/internal/ui/popup"
 )
 
 // openSource resolves one CLI argument into a reader source.
@@ -183,6 +183,7 @@ func runFileMode(paths []string) error {
 		uiConf = config.DefaultUIConfig()
 	}
 
+	popup.Register()
 	app := ui.New(ui.Options{
 		Frames:         frames,
 		Engine:         engine,

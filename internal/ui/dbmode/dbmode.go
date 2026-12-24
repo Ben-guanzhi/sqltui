@@ -100,6 +100,7 @@ var (
 //     key-value connection, they open the raw-command prompt and the key
 //     browser instead; without one they delegate to the originals.
 func RegisterFactories(kind string) {
+	popup.Register() // base factories must exist before we capture/wrap them
 	registerOnce.Do(func() {
 		origQuery = ui.Factories["query"]
 		origSchema = ui.Factories["schema"]

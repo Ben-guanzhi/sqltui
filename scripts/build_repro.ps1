@@ -1,3 +1,6 @@
+# Windows-only helper. Canonical cross-platform path:
+#   SOURCE_DATE_EPOCH=<unix-seconds> task build
+# (tools/builddate honors SOURCE_DATE_EPOCH; Taskfile passes -trimpath -buildvcs=false).
 param([string]$Out = "sqltui.exe")
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot

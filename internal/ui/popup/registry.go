@@ -50,9 +50,8 @@ func Register() {
 	})
 }
 
-// init is the single bootstrap hook so blank imports of this package
-// (cmd/run.go, internal/ui/dbmode/dbmode.go) keep populating the registries
-// without calling Register explicitly.
-func init() {
-	Register()
-}
+// Register must be called explicitly by every UI entry point before
+// constructing an App: cmd/run.go for file mode and dbmode.RegisterFactories
+// for database mode (popup tests bootstrap it from TestMain). Keeping it out
+// of package init makes registration order testable and avoids hidden side
+// effects for non-UI binaries such as tools.

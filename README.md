@@ -266,7 +266,9 @@ Credentials for CLI commands come only from `SQLTUI_DSN_<ENGINE>` or the
 default with independent layers: a dialect-aware SQL validator
 (`internal/readonly`, fail-closed tokenizer + deny lists), a database-side
 read-only session (`SET SESSION TRANSACTION READ ONLY`, `PRAGMA query_only`,
-`SET default_transaction_read_only`), a cost guard (`EXPLAIN` row threshold,
+`SET default_transaction_read_only`; `SQLTUI_SESSION_READONLY=off` opts out
+and query/session responses then carry a `READONLY_SESSION_DISABLED` warning),
+a cost guard (`EXPLAIN` row threshold,
 `--allow-expensive`), opt-in PII redaction (`--redact pii`), and structured
 error codes with stable exit codes (1 usage/config, 2 rejected, 3 execution,
 4 timeout). `sqltui explain`, `lint`, `dialects` and `capabilities` round out
@@ -283,6 +285,11 @@ task sbom        # regenerate sbom.json (CI diffs it)
 task golden      # regenerate testdata/golden CLI snapshots
 task coldstart   # compare cold-start P95 against testdata/golden/coldstart.json
 ```
+
+`SOURCE_DATE_EPOCH=<unix-seconds>` makes `task build` reproducible (same
+timestamp, `-trimpath`, `-buildvcs=false`); `sqltui doctor` reports whether
+session-level read-only is enforced and whether account permissions were
+verified (`--live`).
 
 Large-file behavior, paging previews and `truncated` semantics are documented
 in [`docs/large_files.md`](./docs/large_files.md). The `scripts/*.ps1` files are

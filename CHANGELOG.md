@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- 错误码单一来源 `internal/errcode`：`go run ./tools/specgen`（`task docs`）生成 `docs/errors.md`、`AGENTS.md`、`SKILL.md`（模板 `docs/agent_spec.md.in`），CI 以 `TestGeneratedDocsInSync` 防漂移。
+- `SQLTUI_SESSION_READONLY=off` 会话级只读开关（默认开启）；关闭时 query/session 返回 `[READONLY_SESSION_DISABLED]` 告警，无会话级只读的引擎返回 `[READONLY_SESSION_UNSUPPORTED]`。
+- `doctor` 新增 `session_readonly`（`mode`/`engines`/`account_verified`）与 `degraded` 字段：未运行 `--live` 或探测跳过时给出明确降级提示。
+- 跨平台工具：`tools/builddate`（支持 `SOURCE_DATE_EPOCH`）、`tools/gengolden`（`task golden`）；`docs/large_files.md` 说明大文件/分页/`truncated` 语义。
+
+### Changed
+- 弹层注册从 34 个文件级 `init()` 收敛为显式 `popup.Register()`：文件模式在 `cmd/run.go` 调用、数据库模式在 `dbmode.RegisterFactories` 调用、弹层测试由 `TestMain` 引导。
+- `internal/ui/app.go` 拆分为 `app.go`/`app_update.go`/`app_actions.go`，`tableview.go` 拆出 `tableview_width.go`（行为不变）。
+- 覆盖率基线纳入 `internal/ui`、`internal/ui/popup`、`internal/ui/dbmode` 并按实测更新；`README.md`/`DESIGN.md` 同步 dbcore 内核 + 插件架构与跨平台开发命令。
+
 ### Fixed
 - `engines`/`probe`/`doctor` 的可用性改为按真实连接路由判定:无内置驱动但存在 `sqltui-plugin-<kind>`（或 `extra_engines` 内置通道）时为 `available:true`;缺插件时 oracle/redis 报 `plugin_missing` 而不是误导性的 `driver_missing`（后者表示不可修复）。
 - 新增 `SQLTUI_PLUGIN_DIR` 覆盖插件目录（默认仍为可执行文件同目录),`plugin list/install`、`doctor`、`engines` 一致使用;该目录只加载 `sqltui-plugins.sha256` 已登记的插件,未登记返回 `[PLUGIN_UNTRUSTED]`。golden 用例固定空插件目录以保证快照稳定。

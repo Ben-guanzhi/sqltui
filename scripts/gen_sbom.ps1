@@ -1,3 +1,5 @@
+# Windows-only legacy helper. Canonical generator: `go run ./tools/sbomgen -out sbom.json`
+# (also `task sbom`).
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
