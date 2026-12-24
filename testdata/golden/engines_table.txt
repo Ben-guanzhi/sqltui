@@ -1,4 +1,4 @@
-| id | kind | available | reason |
+﻿| id | kind | available | reason |
 |---|---|---|---|
 | mysql | sql | true | - |
 | postgres | sql | true | - |

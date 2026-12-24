@@ -1,2 +1,1 @@
 ﻿{"code":"MISSING_ENV","exit_code":1,"hint":"设置 SQLTUI_DSN_<ENGINE> 环境变量后重试","retryable":false,"message":"缺少环境变量 SQLTUI_DSN_MYSQL；请通过编排层或工具 env 注入连接串后重试（禁止使用 --dsn 或命令行明文密码）\n下一步: 设置 SQLTUI_DSN_<ENGINE> 环境变量后重试\ndocs: docs/errors.md#missing_env"}
-

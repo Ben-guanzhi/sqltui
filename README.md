@@ -286,6 +286,8 @@ task golden      # regenerate testdata/golden CLI snapshots
 task coldstart   # compare cold-start P95 against testdata/golden/coldstart.json
 ```
 
+CI compares snapshots with `go test ./cmd -run TestGolden` (BOM/CRLF and timing normalized), so no stale golden can slip in.
+
 `SOURCE_DATE_EPOCH=<unix-seconds>` makes `task build` reproducible (same
 timestamp, `-trimpath`, `-buildvcs=false`); `sqltui doctor` reports whether
 session-level read-only is enforced and whether account permissions were
