@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 )
 
@@ -19,6 +20,11 @@ type goldenCase struct {
 	file string
 	args []string
 }
+
+// reGoldenVolatileTiming matches wall-clock timing fields, which vary per run.
+// gengolden zeroes them so regenerated snapshots are byte-stable; TestGolden
+// applies the same normalization before comparing.
+var reGoldenVolatileTiming = regexp.MustCompile(`"(elapsed_ms|connect_ms|execute_ms|serialize_ms|total_ms)":\d+`)
 
 func main() {
 	root := flag.String("root", ".", "repository root")
@@ -102,7 +108,13 @@ func main() {
 		if err != nil {
 			fail(fmt.Errorf("%s: %v\n%s", c.file, err, combined))
 		}
-		if err := writeBOM(filepath.Join(out, c.file), combined); err != nil {
+		data := combined
+		if filepath.Ext(c.file) == ".json" {
+			// Wall-clock timing is environment-dependent; zero it so repeated
+			// regenerations produce identical bytes.
+			data = reGoldenVolatileTiming.ReplaceAll(data, []byte(`"$1":0`))
+		}
+		if err := writeBOM(filepath.Join(out, c.file), data); err != nil {
 			fail(err)
 		}
 	}
