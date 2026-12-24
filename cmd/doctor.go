@@ -43,8 +43,8 @@ type doctorOutput struct {
 	OK              bool                  `json:"ok"`
 	Engines         []EngineInfo          `json:"engines"`
 	Env             map[string]string     `json:"env"`
-	DSNFile         doctorDSNFile         `json:"dsn_file"`
-	Config          doctorConfig          `json:"config"`
+	DSNFile         *doctorDSNFile        `json:"dsn_file,omitempty"`
+	Config          *doctorConfig         `json:"config,omitempty"`
 	Plugins         map[string]bool       `json:"plugins"`
 	Manifest        bool                  `json:"plugin_manifest"`
 	SessionReadOnly doctorSessionReadOnly `json:"session_readonly"`
@@ -94,6 +94,10 @@ var doctorCmd = &cobra.Command{
 			out.SessionReadOnly.AccountVerified = checked > 0 && skipped == 0
 		}
 		if format == "json" {
+			// doctor JSON must not embed machine-local config/dsn_file state,
+			// which depends on the host filesystem and is not reproducible.
+			out.Config = nil
+			out.DSNFile = nil
 			enc := json.NewEncoder(cmd.OutOrStdout())
 			enc.SetEscapeHTML(false)
 			if err := enc.Encode(out); err != nil {
@@ -155,6 +159,8 @@ func runDoctor() doctorOutput {
 		Plugins:         map[string]bool{},
 		SessionReadOnly: doctorSessionReadOnly{Mode: mode, Engines: enginesState},
 	}
+	out.DSNFile = &doctorDSNFile{}
+	out.Config = &doctorConfig{}
 	if mode == "off" {
 		out.Problems = append(out.Problems, SessionReadOnlyEnv+"=off：数据库会话级只读已禁用，仅剩 SQL 只读校验")
 	}

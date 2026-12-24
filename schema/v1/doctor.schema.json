@@ -3,7 +3,7 @@
   "$id": "https://sqltui.local/schema/v1/doctor.schema.json",
   "title": "sqltui doctor output v1",
   "type": "object",
-  "required": ["ok", "engines", "env", "dsn_file", "config", "plugins", "plugin_manifest", "problems"],
+  "required":["ok","engines","env","plugins","plugin_manifest","problems"],
   "properties": {
     "ok": {"type": "boolean"},
     "engines": {"type": "array"},
