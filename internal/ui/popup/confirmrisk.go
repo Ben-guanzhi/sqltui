@@ -16,7 +16,7 @@ import (
 	"github.com/LinPr/sqltui/internal/ui"
 )
 
-func init() {
+func registerConfirmRisk() {
 	ui.Factories["confirmrisk"] = func(ctx ui.AppContext, arg string) (ui.Overlay, error) {
 		stmt := strings.TrimSpace(arg)
 		if stmt == "" {

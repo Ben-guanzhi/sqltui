@@ -28,7 +28,7 @@ type restoreOverlay struct {
 	err   string
 }
 
-func init() {
+func registerRestore() {
 	ui.Factories["restore"] = func(ctx ui.AppContext, arg string) (ui.Overlay, error) {
 		path := strings.TrimSpace(arg)
 		if path == "" {

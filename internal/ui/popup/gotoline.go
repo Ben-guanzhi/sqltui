@@ -10,7 +10,7 @@ import (
 	"github.com/LinPr/sqltui/internal/ui"
 )
 
-func init() {
+func registerGoToLine() {
 	ui.Factories["goto"] = func(ctx ui.AppContext, arg string) (ui.Overlay, error) {
 		return newGotoPrompt(arg), nil
 	}

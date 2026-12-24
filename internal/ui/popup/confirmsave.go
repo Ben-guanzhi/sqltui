@@ -14,7 +14,7 @@ import (
 	"github.com/LinPr/sqltui/internal/ui"
 )
 
-func init() {
+func registerConfirmSave() {
 	ui.Factories["confirmsave"] = func(ctx ui.AppContext, arg string) (ui.Overlay, error) {
 		pe := ctx.PendingEdit()
 		if pe == nil {

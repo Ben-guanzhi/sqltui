@@ -235,6 +235,7 @@ var queryCmd = &cobra.Command{
 
 		cols := dedupeColumnNames(frame.ColumnNames())
 		warnings := deterministicWarnings(sqlText)
+		warnings = append(warnings, sessionReadOnlyWarnings(be)...)
 		if queryFlags.slowQueryMs > 0 && elapsedMs > int64(queryFlags.slowQueryMs) {
 			warnings = append(warnings, "[SLOW_QUERY]")
 		}

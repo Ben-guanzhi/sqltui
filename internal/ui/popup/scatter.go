@@ -14,7 +14,7 @@ import (
 	"github.com/LinPr/sqltui/internal/ui/plot"
 )
 
-func init() {
+func registerScatter() {
 	ui.Factories["scatterplot"] = func(ctx ui.AppContext, arg string) (ui.Overlay, error) {
 		f := ctx.CurrentFrame()
 		if f == nil || f.NumCols() == 0 {

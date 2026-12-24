@@ -19,7 +19,7 @@ import (
 	"github.com/LinPr/sqltui/internal/ui"
 )
 
-func init() {
+func registerSnippet() {
 	// `:snip <名字>`：保存当前编辑器内容为片段（同名覆盖）。
 	// 当前语句取自 RunCommandMsg 的 arg（palette 把 `:query` 的 arg 传给
 	// 编辑器）——这里同样经 arg 接收：`:snip 名字 :: <SQL>` 太绕，改为取

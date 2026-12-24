@@ -16,7 +16,7 @@ import (
 	"github.com/LinPr/sqltui/internal/writer"
 )
 
-func init() {
+func registerExporter() {
 	ui.Factories["export"] = func(ctx ui.AppContext, arg string) (ui.Overlay, error) {
 		if ctx.CurrentFrame() == nil {
 			return nil, errors.New("no data to export")

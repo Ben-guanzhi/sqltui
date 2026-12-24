@@ -22,7 +22,7 @@ import (
 	"github.com/LinPr/sqltui/internal/ui"
 )
 
-func init() {
+func registerDict() {
 	RegisterCommand(Command{
 		Name:        "dict",
 		Aliases:     []string{"dictionary"},

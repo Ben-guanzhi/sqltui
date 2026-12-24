@@ -7,6 +7,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Ben-guanzhi/dbcore"
@@ -459,11 +460,80 @@ func isAuthErrorMessage(msg string) bool {
 	return false
 }
 
+// SessionReadOnlyEnv names the opt-out switch for the database-side read-only
+// session. The default is on; only "off"/"0"/"false" disable it (anything
+// else keeps the fail-closed default). CLI query/session and `doctor` share
+// this interpretation.
+const SessionReadOnlyEnv = "SQLTUI_SESSION_READONLY"
+
+type sessionReadOnlyState string
+
+const (
+	sessionReadOnlyEnforced    sessionReadOnlyState = "enforced"
+	sessionReadOnlyDisabled    sessionReadOnlyState = "disabled"
+	sessionReadOnlyUnsupported sessionReadOnlyState = "unsupported"
+)
+
+var sessionReadOnlyStates sync.Map // db.Backend -> sessionReadOnlyState
+
+func sessionReadOnlyDisabledByEnv() bool {
+	v := strings.ToLower(strings.TrimSpace(os.Getenv(SessionReadOnlyEnv)))
+	return v == "off" || v == "0" || v == "false"
+}
+
+// sessionReadOnlyMode reports the configured mode ("on" or "off").
+func sessionReadOnlyMode() string {
+	if sessionReadOnlyDisabledByEnv() {
+		return "off"
+	}
+	return "on"
+}
+
+// sessionReadOnlyFor reports how the database-side read-only session was set
+// up for be. Backends opened outside applySessionReadOnly (e.g. the TUI) return "".
+func sessionReadOnlyFor(be db.Backend) sessionReadOnlyState {
+	if be == nil {
+		return ""
+	}
+	if v, ok := sessionReadOnlyStates.Load(be); ok {
+		return v.(sessionReadOnlyState)
+	}
+	return ""
+}
+
+// sessionReadOnlyWarnings surfaces a degraded second defense layer in the
+// machine-readable query/session responses. Healthy setups return nil.
+func sessionReadOnlyWarnings(be db.Backend) []string {
+	switch sessionReadOnlyFor(be) {
+	case sessionReadOnlyDisabled:
+		return []string{"[READONLY_SESSION_DISABLED] " + SessionReadOnlyEnv + "=off：已跳过数据库会话级只读，仅剩 SQL 只读校验"}
+	case sessionReadOnlyUnsupported:
+		return []string{"[READONLY_SESSION_UNSUPPORTED] 当前引擎无会话级只读模式：仅依赖 SQL 只读校验与账号权限"}
+	}
+	return nil
+}
+
+// engineSupportsSessionReadOnly reports whether the dialect has a
+// session-level read-only statement. SQL Server does not.
+func engineSupportsSessionReadOnly(engine string) bool {
+	switch engine {
+	case "mysql", "postgres", "sqlite", "oracle":
+		return true
+	}
+	return false
+}
+
 // applySessionReadOnly is the second independent defense layer: the database
-// itself rejects writes even if the SQL validator is bypassed. SQL Server has
-// no general session-level read-only mode; it is documented as not applicable
-// and must rely on account permissions.
+// itself rejects writes even if the SQL validator is bypassed. It is on by
+// default; SQLTUI_SESSION_READONLY=off skips it and query/session responses
+// carry a [READONLY_SESSION_DISABLED] warning. SQL Server has no general
+// session-level read-only mode; it is recorded as unsupported so callers can
+// surface [READONLY_SESSION_UNSUPPORTED] and rely on account permissions.
 func applySessionReadOnly(engine string, be db.Backend) error {
+	if sessionReadOnlyDisabledByEnv() {
+		sessionReadOnlyStates.Store(be, sessionReadOnlyDisabled)
+		return nil
+	}
 	var stmt string
 	switch engine {
 	case "mysql":
@@ -474,14 +544,14 @@ func applySessionReadOnly(engine string, be db.Backend) error {
 		stmt = "PRAGMA query_only = 1"
 	case "oracle":
 		stmt = "SET TRANSACTION READ ONLY"
-	case "sqlserver":
-		return nil
 	default:
+		sessionReadOnlyStates.Store(be, sessionReadOnlyUnsupported)
 		return nil
 	}
 	if _, err := be.Run(stmt); err != nil {
 		return cliError(exitFailed, "[READONLY_SETUP_FAILED] 方言 %s 设置只读会话失败: %v", engine, err)
 	}
+	sessionReadOnlyStates.Store(be, sessionReadOnlyEnforced)
 	return nil
 }
 

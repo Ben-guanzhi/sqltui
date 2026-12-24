@@ -19,7 +19,7 @@ import (
 	"github.com/LinPr/sqltui/internal/ui"
 )
 
-func init() {
+func registerIndexes() {
 	RegisterCommand(Command{
 		Name:        "indexes",
 		Aliases:     []string{"idx"},

@@ -1,10 +1,13 @@
 {
   "schema_version": "1",
-  "generated_at": "2026-12-23",
+  "generated_at": "2026-12-24",
   "packages": {
-    "internal/readonly": 85.0,
-    "internal/db": 70.0,
-    "cmd": 55.0
+    "internal/readonly": 79.6,
+    "internal/db": 67.4,
+    "cmd": 19.2,
+    "internal/ui": 62.6,
+    "internal/ui/popup": 51.3,
+    "internal/ui/dbmode": 61.9
   },
   "overall": 55.0,
   "threshold": 50.0

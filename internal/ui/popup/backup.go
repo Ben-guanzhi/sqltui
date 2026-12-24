@@ -33,7 +33,7 @@ type backupOverlay struct {
 	err       string
 }
 
-func init() {
+func registerBackup() {
 	ui.Factories["backup"] = func(ctx ui.AppContext, arg string) (ui.Overlay, error) {
 		ns := strings.TrimSpace(arg)
 		be := ctx.Backend()

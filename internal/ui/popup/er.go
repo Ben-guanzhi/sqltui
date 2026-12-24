@@ -101,7 +101,7 @@ func layoutErRows(fks []db.ForeignKey) []erRow {
 	return rows
 }
 
-func init() {
+func registerEr() {
 	ui.Factories["er"] = func(ctx ui.AppContext, arg string) (ui.Overlay, error) {
 		// 命令参数就是 namespace（`:er dbo`）；空则后端按当前库查。
 		return newErDiagram(ctx, arg), nil

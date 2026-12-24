@@ -18,7 +18,7 @@ var qxPromptBuilders = map[string]func(ui.AppContext, string) string{
 	"order":  qxOrderSQL,
 }
 
-func init() {
+func registerPromptFactories() {
 	for kind := range qxPromptBuilders {
 		kind := kind
 		ui.Factories[kind] = func(ctx ui.AppContext, arg string) (ui.Overlay, error) {

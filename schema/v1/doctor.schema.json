@@ -12,6 +12,15 @@
     "config": {"type": "object"},
     "plugins": {"type": "object"},
     "plugin_manifest": {"type": "boolean"},
+    "session_readonly": {
+      "type": "object",
+      "properties": {
+        "mode": {"type": "string", "enum": ["on", "off"]},
+        "engines": {"type": "object"},
+        "account_verified": {"type": "boolean"}
+      }
+    },
+    "degraded": {"type": "array", "items": {"type": "string"}},
     "problems": {"type": "array", "items": {"type": "string"}}
   }
 }

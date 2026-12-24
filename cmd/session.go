@@ -303,6 +303,7 @@ var sessionCmd = &cobra.Command{
 					show = maxRows
 				}
 				warnings := deterministicWarnings(sqlText)
+				warnings = append(warnings, sessionReadOnlyWarnings(be)...)
 				if !snapshotOK {
 					warnings = append(warnings, "NO_SNAPSHOT_ISOLATION")
 				}
@@ -343,7 +344,8 @@ var sessionCmd = &cobra.Command{
 					writeSession(sessionResponse{OK: false, Error: &sessionError{Code: code, ExitCode: exitCode, Hint: "检查 schema 权限", Message: terr.Error()}})
 					continue
 				}
-				resp := sessionResponse{OK: true, Dialect: strings.ToLower(be.Kind()), Schema: namespace, SchemaVersion: "1"}
+				resp := sessionResponse{OK: true, Dialect: strings.ToLower(be.Kind()), Schema: namespace, SchemaVersion: "1",
+					Warnings: sessionReadOnlyWarnings(be)}
 				for _, name := range tables {
 					cols, _ := be.ColumnsMeta(namespace, name)
 					resp.Tables = append(resp.Tables, schemaTableInfo{Name: name, Columns: len(cols)})

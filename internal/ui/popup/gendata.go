@@ -18,7 +18,7 @@ import (
 	"github.com/LinPr/sqltui/internal/ui"
 )
 
-func init() {
+func registerGenData() {
 	RegisterCommand(Command{
 		Name:        "gendata",
 		Description: "generate type-driven test INSERTs for a table",

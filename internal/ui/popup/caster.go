@@ -13,7 +13,7 @@ import (
 	"github.com/LinPr/sqltui/internal/ui"
 )
 
-func init() {
+func registerCaster() {
 	ui.Factories["cast"] = func(ctx ui.AppContext, arg string) (ui.Overlay, error) {
 		if ctx.Engine() == nil {
 			return nil, fmt.Errorf("cast: no embedded SQL engine (only available in file mode)")

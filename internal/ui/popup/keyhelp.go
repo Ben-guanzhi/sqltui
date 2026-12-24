@@ -64,9 +64,9 @@ type keyHelp struct{}
 // NewKeyHelp 构造速查 overlay（:help 与测试用）。
 func NewKeyHelp() *keyHelp { return &keyHelp{} }
 
-// init 把 `help` 注册进命令工厂：`ui` 包不该 import `popup`（会成环），
+// registerKeyHelp 把 `help` 注册进命令工厂：`ui` 包不该 import `popup`（会成环），
 // 所以由 popup 自己登记，runCommand 的内置 switch 落不到它时就走工厂。
-func init() {
+func registerKeyHelp() {
 	ui.Factories["help"] = func(ctx ui.AppContext, arg string) (ui.Overlay, error) {
 		return NewKeyHelp(), nil
 	}

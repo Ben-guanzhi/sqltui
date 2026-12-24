@@ -14,7 +14,7 @@ import (
 	"github.com/LinPr/sqltui/internal/ui"
 )
 
-func init() {
+func registerThemeSelect() {
 	ui.Factories["theme"] = func(ctx ui.AppContext, arg string) (ui.Overlay, error) {
 		return newThemeSelect(ctx.ThemeName(), arg), nil
 	}

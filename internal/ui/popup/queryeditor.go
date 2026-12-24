@@ -15,7 +15,7 @@ import (
 	"github.com/Ben-guanzhi/dbcore/sqltext"
 )
 
-func init() {
+func registerQueryEditor() {
 	ui.Factories["query"] = func(ctx ui.AppContext, arg string) (ui.Overlay, error) {
 		return qxNewEditor(ctx, arg), nil
 	}

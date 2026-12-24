@@ -70,7 +70,7 @@ func killRunningEditors() {
 	}
 }
 
-func init() {
+func registerEditCmd() {
 	ui.Factories["edit"] = func(ctx ui.AppContext, arg string) (ui.Overlay, error) {
 		frame := ctx.CurrentFrame()
 		if frame == nil {

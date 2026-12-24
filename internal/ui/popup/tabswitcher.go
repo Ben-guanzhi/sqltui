@@ -12,7 +12,7 @@ import (
 	"github.com/LinPr/sqltui/internal/ui"
 )
 
-func init() {
+func registerTabSwitcher() {
 	ui.Factories["tabs"] = func(ctx ui.AppContext, arg string) (ui.Overlay, error) {
 		tabs := ctx.Tabs()
 		if len(tabs) == 0 {

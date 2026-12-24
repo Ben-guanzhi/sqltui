@@ -14,7 +14,7 @@ import (
 	"github.com/LinPr/sqltui/internal/ui"
 )
 
-func init() {
+func registerFavs() {
 	ui.Factories["favs"] = func(ctx ui.AppContext, arg string) (ui.Overlay, error) {
 		return &favsList{items: ui.FavoriteHistory()}, nil
 	}

@@ -16,7 +16,7 @@ import (
 	"github.com/LinPr/sqltui/internal/ui"
 )
 
-func init() {
+func registerVars() {
 	RegisterCommand(Command{
 		Name:        "vars",
 		Aliases:     []string{"variables"},

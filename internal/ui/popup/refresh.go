@@ -10,7 +10,7 @@ import (
 	"github.com/LinPr/sqltui/internal/ui"
 )
 
-func init() {
+func registerRefresh() {
 	RegisterCommand(Command{Name: "refreshtable", Description: "refresh the current table"},
 		func(ctx ui.AppContext, arg string) (ui.Overlay, error) {
 			be := ctx.Backend()

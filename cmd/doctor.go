@@ -33,6 +33,12 @@ type doctorConfig struct {
 	Mode             string   `json:"mode,omitempty"`
 }
 
+type doctorSessionReadOnly struct {
+	Mode            string            `json:"mode"`
+	Engines         map[string]string `json:"engines"`
+	AccountVerified bool              `json:"account_verified"`
+}
+
 type doctorOutput struct {
 	OK            bool              `json:"ok"`
 	Engines       []EngineInfo      `json:"engines"`
@@ -62,19 +68,28 @@ var doctorCmd = &cobra.Command{
 			return cliError(exitUsage, "用法错误: doctor --format 只支持 text 或 json")
 		}
 		out := runDoctor()
-		if doctorFlags.live {
+		if !doctorFlags.live {
+			out.Degraded = append(out.Degraded,
+				"account_readonly_unverified: 未运行 doctor --live，账号写权限未校验（仍依赖会话级只读与 SQL 只读校验）")
+		} else {
 			ctx, cancel := probeTimeout()
 			defer cancel()
+			checked, skipped := 0, 0
 			for _, e := range []string{"mysql", "postgres", "sqlserver", "oracle", "sqlite"} {
 				p := probeReadOnlyAccount(ctx, e)
-				if p.Checked {
-					out.AccountProbes = append(out.AccountProbes, p)
-					if !p.ReadOnly {
-						out.Problems = append(out.Problems, "[WARN_NOT_READONLY_ACCOUNT] "+e+": "+p.Detail)
-						out.OK = false
-					}
+				out.AccountProbes = append(out.AccountProbes, p)
+				if !p.Checked {
+					skipped++
+					out.Degraded = append(out.Degraded, e+": 账号只读校验跳过（"+p.Detail+"）；仍依赖会话级只读与只读 SQL 校验")
+					continue
+				}
+				checked++
+				if !p.ReadOnly {
+					out.Problems = append(out.Problems, "[WARN_NOT_READONLY_ACCOUNT] "+e+": "+p.Detail)
+					out.OK = false
 				}
 			}
+			out.SessionReadOnly.AccountVerified = checked > 0 && skipped == 0
 		}
 		if format == "json" {
 			enc := json.NewEncoder(cmd.OutOrStdout())
@@ -102,18 +117,44 @@ var doctorCmd = &cobra.Command{
 			fmt.Fprintf(cmd.OutOrStdout(), "plugin %-12s available=%t\n", k, v)
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "plugin_manifest: %t\n", out.Manifest)
+		fmt.Fprintf(cmd.OutOrStdout(), "session_readonly mode=%s account_verified=%t\n",
+			out.SessionReadOnly.Mode, out.SessionReadOnly.AccountVerified)
+		for _, e := range []string{"mysql", "postgres", "sqlite", "oracle", "sqlserver"} {
+			fmt.Fprintf(cmd.OutOrStdout(), "session_readonly %-10s %s\n", e, out.SessionReadOnly.Engines[e])
+		}
 		for _, p := range out.Problems {
 			fmt.Fprintf(cmd.OutOrStdout(), "problem: %s\n", p)
+		}
+		for _, d := range out.Degraded {
+			fmt.Fprintf(cmd.OutOrStdout(), "degraded: %s\n", d)
 		}
 		return nil
 	},
 }
 
 func runDoctor() doctorOutput {
+	mode := sessionReadOnlyMode()
+	enginesState := map[string]string{}
+	for _, kind := range []string{"mysql", "postgres", "sqlite", "oracle"} {
+		if mode == "off" {
+			enginesState[kind] = "disabled"
+		} else {
+			enginesState[kind] = "enforced"
+		}
+	}
+	if mode == "off" {
+		enginesState["sqlserver"] = "disabled"
+	} else {
+		enginesState["sqlserver"] = "not_applicable"
+	}
 	out := doctorOutput{
-		Engines: discoverEngines(),
-		Env:     map[string]string{},
-		Plugins: map[string]bool{},
+		Engines:         discoverEngines(),
+		Env:             map[string]string{},
+		Plugins:         map[string]bool{},
+		SessionReadOnly: doctorSessionReadOnly{Mode: mode, Engines: enginesState},
+	}
+	if mode == "off" {
+		out.Problems = append(out.Problems, SessionReadOnlyEnv+"=off：数据库会话级只读已禁用，仅剩 SQL 只读校验")
 	}
 	for _, kind := range []string{"mysql", "postgres", "sqlserver", "oracle"} {
 		if strings.TrimSpace(os.Getenv(db.DSNEnvName(kind))) != "" || strings.TrimSpace(os.Getenv("SQLTUI_DSN_FILE")) != "" {

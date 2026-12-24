@@ -11,7 +11,7 @@ import (
 	"github.com/LinPr/sqltui/internal/ui"
 )
 
-func init() {
+func registerOobeCols() {
 	ui.Factories["oobecols"] = func(ctx ui.AppContext, arg string) (ui.Overlay, error) {
 		cols := ctx.ColumnNames()
 		if len(cols) == 0 {

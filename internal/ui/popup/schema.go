@@ -13,7 +13,7 @@ import (
 	"github.com/LinPr/sqltui/internal/ui"
 )
 
-func init() {
+func registerSchema() {
 	ui.Factories["schema"] = func(ctx ui.AppContext, arg string) (ui.Overlay, error) {
 		return newSchemaOverlay(ctx), nil
 	}

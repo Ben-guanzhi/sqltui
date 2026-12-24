@@ -18,7 +18,7 @@ import (
 	"github.com/LinPr/sqltui/internal/ui"
 )
 
-func init() {
+func registerImporter() {
 	ui.Factories["import"] = func(ctx ui.AppContext, arg string) (ui.Overlay, error) {
 		return newImporter(arg), nil
 	}

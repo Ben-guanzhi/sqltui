@@ -49,7 +49,7 @@ var Commands = []Command{
 	{Name: "quit", Aliases: nil, Description: "quit the application"},
 }
 
-func init() {
+func registerPalette() {
 	ui.Factories["palette"] = func(ctx ui.AppContext, arg string) (ui.Overlay, error) {
 		return newPalette(arg), nil
 	}

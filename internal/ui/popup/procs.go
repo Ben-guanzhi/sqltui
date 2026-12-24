@@ -18,7 +18,7 @@ import (
 	"github.com/LinPr/sqltui/internal/ui"
 )
 
-func init() {
+func registerProcs() {
 	RegisterCommand(Command{
 		Name:        "procs",
 		Aliases:     []string{"sessions"},

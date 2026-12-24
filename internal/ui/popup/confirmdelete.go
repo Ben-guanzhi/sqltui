@@ -13,7 +13,7 @@ import (
 	"github.com/LinPr/sqltui/internal/ui"
 )
 
-func init() {
+func registerConfirmDelete() {
 	ui.Factories["confirmdelete"] = func(ctx ui.AppContext, arg string) (ui.Overlay, error) {
 		pd := ctx.PendingDelete()
 		if pd == nil {

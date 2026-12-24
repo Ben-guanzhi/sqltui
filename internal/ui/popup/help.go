@@ -12,7 +12,7 @@ import (
 	"github.com/LinPr/sqltui/internal/ui"
 )
 
-func init() {
+func registerHelp() {
 	ui.Factories["help"] = func(ctx ui.AppContext, arg string) (ui.Overlay, error) {
 		return newHelpOverlay(), nil
 	}
