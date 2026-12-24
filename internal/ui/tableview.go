@@ -572,7 +572,6 @@ func blankLines(w, h int, th *theme.Theme) string {
 	return strings.Join(lines, "\n")
 }
 
-
 // formatTimeRange formats a minute count into a human-readable time range string.
 func formatTimeRange(minutes int) string {
 	switch {

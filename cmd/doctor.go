@@ -40,15 +40,17 @@ type doctorSessionReadOnly struct {
 }
 
 type doctorOutput struct {
-	OK            bool              `json:"ok"`
-	Engines       []EngineInfo      `json:"engines"`
-	Env           map[string]string `json:"env"`
-	DSNFile       doctorDSNFile     `json:"dsn_file"`
-	Config        doctorConfig      `json:"config"`
-	Plugins       map[string]bool   `json:"plugins"`
-	Manifest      bool              `json:"plugin_manifest"`
-	Problems      []string          `json:"problems"`
-	AccountProbes []accountProbe    `json:"account_probes,omitempty"`
+	OK              bool                  `json:"ok"`
+	Engines         []EngineInfo          `json:"engines"`
+	Env             map[string]string     `json:"env"`
+	DSNFile         doctorDSNFile         `json:"dsn_file"`
+	Config          doctorConfig          `json:"config"`
+	Plugins         map[string]bool       `json:"plugins"`
+	Manifest        bool                  `json:"plugin_manifest"`
+	SessionReadOnly doctorSessionReadOnly `json:"session_readonly"`
+	Problems        []string              `json:"problems"`
+	Degraded        []string              `json:"degraded,omitempty"`
+	AccountProbes   []accountProbe        `json:"account_probes,omitempty"`
 }
 
 var doctorCmd = &cobra.Command{

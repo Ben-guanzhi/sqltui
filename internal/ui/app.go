@@ -366,7 +366,6 @@ func (a *App) severityColName() string {
 	return ""
 }
 
-
 func (a *App) pane() *Pane {
 	if len(a.tabs) == 0 {
 		return nil
