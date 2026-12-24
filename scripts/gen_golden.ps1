@@ -4,6 +4,10 @@ Set-Location $root
 $exe = Join-Path $root 'sqltui.exe'
 if (-not (Test-Path $exe)) { throw "build sqltui.exe first" }
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+# Pin plugin discovery to an empty dir: engine availability in the goldens must
+# not depend on which sqltui-plugin-* executables exist beside this binary.
+$env:SQLTUI_PLUGIN_DIR = Join-Path ([System.IO.Path]::GetTempPath()) ("sqltui-golden-plugins-" + [guid]::NewGuid())
+New-Item -ItemType Directory -Force $env:SQLTUI_PLUGIN_DIR | Out-Null
 $g = Join-Path $root 'testdata\golden'
 New-Item -ItemType Directory -Force $g | Out-Null
 function Capture($outFile, $argList) {

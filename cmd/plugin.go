@@ -62,11 +62,11 @@ var pluginInstallCmd = &cobra.Command{
 		if err := pluginbe.VerifyPluginHash(src, manifest); err != nil {
 			return cliError(exitFailed, "[PLUGIN_UNTRUSTED] %v", err)
 		}
-		exe, err := os.Executable()
-		if err != nil {
-			return cliError(exitFailed, "无法定位 sqltui 可执行文件: %v", err)
+		dir := dbmode.PluginDir()
+		if dir == "" {
+			return cliError(exitFailed, "无法定位插件目录（可用 SQLTUI_PLUGIN_DIR 指定）")
 		}
-		dest := filepath.Join(filepath.Dir(exe), name)
+		dest := filepath.Join(dir, name)
 		if _, err := os.Stat(dest); err == nil && !pluginInstallFlags.force {
 			return cliError(exitUsage, "目标插件已存在: %s（如需覆盖请加 --force）", dest)
 		}
@@ -84,11 +84,11 @@ var pluginListCmd = &cobra.Command{
 	SilenceUsage:  true,
 	SilenceErrors: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		exe, err := os.Executable()
-		if err != nil {
-			return cliError(exitFailed, "无法定位 sqltui 可执行文件: %v", err)
+		dir := dbmode.PluginDir()
+		if dir == "" {
+			return cliError(exitFailed, "无法定位插件目录（可用 SQLTUI_PLUGIN_DIR 指定）")
 		}
-		entries, err := os.ReadDir(filepath.Dir(exe))
+		entries, err := os.ReadDir(dir)
 		if err != nil {
 			return cliError(exitFailed, "读取插件目录失败: %v", err)
 		}

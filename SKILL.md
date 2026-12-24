@@ -19,8 +19,9 @@ description: 查询数据库时使用。支持 MySQL / PostgreSQL / SQL Server /
 ### Step 1 探环境（每会话 1 次，结果缓存）
 `sqltui engines --format json` 或 `sqltui probe --format json`。
 - `available:true` → 可用
-- `available:false` + `driver_missing` → 永久放弃该引擎，不重试
-- `available:false` + `plugin_missing` → 提示放置对应 `sqltui-plugin-*.exe`
+- `available:false` + `plugin_missing`（oracle/redis 等无内置驱动的引擎）→ 提示放置对应 `sqltui-plugin-*.exe` 到插件目录，再刷新一次;不要当成永久失败
+- `available:false` + `driver_missing` → 该引擎在本构建里既无驱动也无插件通道，放弃，不重试
+- 插件目录 = sqltui 可执行文件同目录，`SQLTUI_PLUGIN_DIR` 可覆盖
 - 结果缓存在会话上下文；安装/替换插件或用户要求时可刷新
 
 ### Step 2 取凭据（仅环境变量，唯一通道）

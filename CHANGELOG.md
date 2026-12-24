@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Fixed
+- `engines`/`probe`/`doctor` 的可用性改为按真实连接路由判定:无内置驱动但存在 `sqltui-plugin-<kind>`（或 `extra_engines` 内置通道）时为 `available:true`;缺插件时 oracle/redis 报 `plugin_missing` 而不是误导性的 `driver_missing`（后者表示不可修复）。
+- 新增 `SQLTUI_PLUGIN_DIR` 覆盖插件目录（默认仍为可执行文件同目录),`plugin list/install`、`doctor`、`engines` 一致使用;该目录只加载 `sqltui-plugins.sha256` 已登记的插件,未登记返回 `[PLUGIN_UNTRUSTED]`。golden 用例固定空插件目录以保证快照稳定。
 
 ### Added
 - v7 P19：新增 `sqltui explain`；SQLite 成本护栏（EXPLAIN QUERY PLAN + 行数阈值，`COST_EXCEEDED` / `--allow-expensive`）。

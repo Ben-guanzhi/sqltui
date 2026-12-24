@@ -69,7 +69,9 @@ func TestGolden(t *testing.T) {
 			continue
 		}
 		cmd := exec.Command(bin, c.args...)
-		cmd.Env = append(os.Environ(), "SQLTUI_HISTORY=off")
+		// Pin the plugin dir so engine availability never depends on which
+		// plugins happen to sit beside this machine's binary.
+		cmd.Env = append(os.Environ(), "SQLTUI_HISTORY=off", "SQLTUI_PLUGIN_DIR="+t.TempDir())
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Errorf("%s: command failed: %v\n%s", c.golden, err, out)

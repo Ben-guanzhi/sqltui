@@ -92,10 +92,25 @@ func sqlEngine(id, name, driverName string) EngineInfo {
 		ID: id, Name: name, Kind: "sql",
 		Dialect: id, Available: true,
 	}
-	if !driverRegistered(driverName) {
-		e.Available = false
-		e.Reason = "driver_missing"
+	if driverRegistered(driverName) {
+		return e
 	}
+	// The database/sql driver is not linked, but the engine may still dial
+	// through a process plugin or the extra_engines build: report the route
+	// the query command actually takes, not just the registry.
+	if available, _ := dbmode.ExtraEngineAvailable(id); available {
+		return e
+	}
+	e.Available = false
+	e.Reason = "plugin_missing"
+	return e
+}
+
+// kvEngine reports a key-value engine's availability through the same plugin
+// route it dials with; it never has a database/sql driver.
+func kvEngine(id, name string) EngineInfo {
+	e := EngineInfo{ID: id, Name: name, Kind: "kv"}
+	e.Available, e.Reason = dbmode.ExtraEngineAvailable(id)
 	return e
 }
 
@@ -106,20 +121,12 @@ func discoverEngines() []EngineInfo {
 		sqlEngine("sqlserver", "SQL Server", db.DriverSQLServer),
 		sqlEngine("oracle", "Oracle", db.DriverOracle),
 		sqlEngine("sqlite", "SQLite", db.DriverSQLite),
-		{ID: "redis", Name: "Redis", Kind: "kv"},
+		kvEngine("redis", "Redis"),
 		{ID: "openobserve", Name: "OpenObserve", Kind: "http", Available: true},
 	}
 	known := map[string]bool{}
 	for i := range entries {
 		known[entries[i].ID] = true
-		if entries[i].ID != "redis" {
-			continue
-		}
-		available, reason := dbmode.ExtraEngineAvailable("redis")
-		entries[i].Available = available
-		if !available {
-			entries[i].Reason = reason
-		}
 	}
 	for _, kind := range dbmode.PluginKinds() {
 		kind = strings.ToLower(kind)

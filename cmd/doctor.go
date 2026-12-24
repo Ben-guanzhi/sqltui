@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 
@@ -149,10 +148,8 @@ func runDoctor() doctorOutput {
 		ok, _ := dbmode.ExtraEngineAvailable(kind)
 		out.Plugins[kind] = ok
 	}
-	if exe, err := os.Executable(); err == nil {
-		if _, err := os.Stat(filepath.Join(filepath.Dir(exe), "sqltui-plugins.sha256")); err == nil {
-			out.Manifest = true
-		}
+	if _, err := os.Stat(dbmode.PluginManifestPath()); err == nil {
+		out.Manifest = true
 	}
 	out.OK = len(out.Problems) == 0
 	return out
