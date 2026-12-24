@@ -1,3 +1,5 @@
+# Windows-only helper. Canonical generator: `go run ./tools/gengolden`
+# (also available as `task golden`) — works on every OS. Kept for parity.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
