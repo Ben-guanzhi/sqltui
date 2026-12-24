@@ -284,6 +284,7 @@ task docs        # regenerate docs/errors.md + AGENTS.md/SKILL.md from internal/
 task sbom        # regenerate sbom.json (CI diffs it)
 task golden      # regenerate testdata/golden CLI snapshots
 task coldstart   # compare cold-start P95 against testdata/golden/coldstart.json
+task coverage    # measure coverage against testdata/golden/coverage_baseline.json
 ```
 
 CI compares snapshots with `go test ./cmd -run TestGolden` (BOM/CRLF and timing normalized), so no stale golden can slip in.

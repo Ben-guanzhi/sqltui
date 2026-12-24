@@ -22,3 +22,5 @@ gate10.txt
 
 # Local coverage output
 /.cov/
+/coverage.out
+/coverage.txt

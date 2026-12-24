@@ -68,6 +68,11 @@ tasks:
     cmds:
       - go run ./tools/gengolden
 
+  coverage:
+    desc: Measure coverage against baseline
+    cmds:
+      - go run ./tools/coveragecheck -tolerance 0
+
   vuln:
     desc: Run govulncheck
     cmds:

@@ -81,6 +81,9 @@ jobs:
       - name: governance gates (SBOM/license/complexity/coverage)
         run: go test ./cmd -run "TestSBOM|TestLicense|TestComplexity|TestCoverage" -count=1 -v
 
+      - name: coverage baseline gate
+        run: go run ./tools/coveragecheck -tolerance 0
+
       - name: agent trace replay
         run: go test ./cmd -run TestAgentTraceReplay -count=1 -v
 
