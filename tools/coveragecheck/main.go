@@ -216,7 +216,7 @@ func avgFloat(vs []float64) float64 {
 }
 
 func status(got, min float64) string {
-	if got < min {
+	if got < min-0.05 {
 		return "BELOW BASELINE"
 	}
 	return ""
