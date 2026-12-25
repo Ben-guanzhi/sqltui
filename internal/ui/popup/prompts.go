@@ -7,6 +7,7 @@ import (
 
 	"github.com/LinPr/sqltui/internal/data"
 	"github.com/LinPr/sqltui/internal/query"
+	"github.com/LinPr/sqltui/internal/readonly"
 	"github.com/LinPr/sqltui/internal/theme"
 	"github.com/LinPr/sqltui/internal/ui"
 )
@@ -49,7 +50,8 @@ func qxNewPrompt(ctx ui.AppContext, kind, arg string) ui.Overlay {
 // the user switched to while it ran.
 func qxPromptRunCmd(ctx ui.AppContext, kind, sqlText string) tea.Cmd {
 	paneID := ctx.ActivePaneID()
-	return qxRunCmd(ctx, sqlText, func(f *data.Frame) tea.Msg {
+	// Inline prompts expand to SELECTs only; they always run read-only.
+	return qxRunCmd(ctx, sqlText, readonly.PolicyReadOnly, func(f *data.Frame) tea.Msg {
 		return ui.ApplyFrameMsg{Frame: f, Crumb: kind, NewTab: false, PaneID: paneID}
 	})
 }

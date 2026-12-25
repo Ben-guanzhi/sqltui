@@ -41,7 +41,8 @@ sqltui schema --driver <kind>
 sqltui schema --driver <kind> --table <表名>
 sqltui query --driver sqlite --sqlite <已存在的文件> --sql "SELECT ..."
 ```
-SQL 规则：只读（SELECT/WITH/EXPLAIN/SHOW/DESCRIBE）；单语句；结尾不带分号；表名不确定先跑 schema。
+SQL 规则：默认只读（SELECT/WITH/EXPLAIN/SHOW/DESCRIBE）；单语句；结尾不带分号；表名不确定先跑 schema。
+写入必须显式放行，且只在用户明确要求时使用：`--allow-write` 放行 DML，`--allow-ddl` 再放行结构变更（两者同传等价于 `--allow-ddl`）。放行会跳过数据库会话级只读与快照，响应带 `[WRITE_POLICY_ACTIVE]` 告警；文件/程序访问、权限、锁类语句任何策略下都拒绝（`SQL_REJECTED`）。写语句无结果集，`json` 返回 `rows_affected` 字段。
 默认 `--max-rows 200`，上限 1000；Agent 建议显式传 100，可用 `SQLTUI_MAX_ROWS` 改默认值。
 可选输出格式：`--format json|ndjson|csv|table`。
 

@@ -9,6 +9,7 @@ import (
 	"github.com/Ben-guanzhi/dbcore/sqlrisk"
 	"github.com/LinPr/sqltui/internal/data"
 	"github.com/LinPr/sqltui/internal/query"
+	"github.com/LinPr/sqltui/internal/readonly"
 	"github.com/LinPr/sqltui/internal/theme"
 	"github.com/LinPr/sqltui/internal/ui"
 
@@ -195,16 +196,22 @@ func (e *qxEditor) Update(msg tea.Msg) (ui.Overlay, tea.Cmd) {
 			}
 			sqlText = wrapped
 		}
-		// DataGrip 的危险语句确认（§344）：destructive 分级的语句不直接跑，
-		// 先弹出内核 sqlrisk 的摘要（影响半径 + 首条原因），y 确认后经
-		// RunCommandMsg 交回 query 管道照常执行。
-		if r := sqlrisk.Assess(sqlText); r.Level == sqlrisk.LevelDestructive {
+		// 语句风险分级决定执行策略（§344）：read 直接只读执行；write（插入或
+		// 带 WHERE 的改删，影响半径由语句自身圈定）按写策略执行——用户在编辑器
+		// 敲下回车即显式意图；destructive 先弹内核 sqlrisk 摘要（影响半径 +
+		// 首条原因），y 确认后按 DDL 策略真正执行（confirmrisk.go）。
+		r := sqlrisk.Assess(sqlText)
+		policy := readonly.PolicyReadOnly
+		switch r.Level {
+		case sqlrisk.LevelWrite:
+			policy = readonly.PolicyWrite
+		case sqlrisk.LevelDestructive:
 			ov := newConfirmRiskOverlay(e.ctx, sqlText, nil)
 			return e, tea.Batch(ui.CloseOverlay, func() tea.Msg {
 				return ui.PushOverlayMsg{Overlay: ov}
 			})
 		}
-		run := qxRunCmd(e.ctx, sqlText, func(f *data.Frame) tea.Msg {
+		run := qxRunCmd(e.ctx, sqlText, policy, func(f *data.Frame) tea.Msg {
 			return ui.ApplyFrameMsg{
 				Frame:    f,
 				Crumb:    "query",

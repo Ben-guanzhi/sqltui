@@ -12,6 +12,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/Ben-guanzhi/dbcore/sqlrisk"
+	"github.com/LinPr/sqltui/internal/data"
+	"github.com/LinPr/sqltui/internal/readonly"
 	"github.com/LinPr/sqltui/internal/theme"
 	"github.com/LinPr/sqltui/internal/ui"
 )
@@ -38,8 +40,8 @@ func addConfirmRiskCommand() {
 	registerPaletteOnly(Command{Name: "confirmrisk", Description: "confirm a destructive statement (y/esc)"})
 }
 
-// confirmRiskOverlay 展示 sqlrisk 摘要；确认后发出 riskRun 消息（携带语句），
-// 取消则关闭。语句通过 riskRun 消息交回调用方执行。
+// confirmRiskOverlay 展示 sqlrisk 摘要；y/enter 确认后直接经 qx 执行管道
+// 以 DDL 策略运行（编辑器预检过 sqlrisk，确认框展示影响半径），n/esc 取消。
 type confirmRiskOverlay struct {
 	ctx  ui.AppContext
 	stmt string
@@ -57,10 +59,21 @@ func (o *confirmRiskOverlay) Update(msg tea.Msg) (ui.Overlay, tea.Cmd) {
 	}
 	switch key.String() {
 	case "y", "enter":
-		// 交回 query 命令管道（与 :snip 载入同路）：编辑器载入语句并运行。
-		return o, tea.Sequence(ui.CloseOverlay, func() tea.Msg {
-			return ui.RunCommandMsg{Name: "query", Arg: o.stmt}
+		// 确认即执行：走同一条 qx 执行管道，但策略提升到 DDL（destructive
+		// 语句按定义需要结构/整表权限）——编辑器回车时预检过 sqlrisk，这里
+		// 用户已经读过影响半径并按了 y，是显式放行。文件/程序访问、权限类
+		// 拒绝在任何策略下仍然被 guard 拦住。
+		stmt := o.stmt
+		ctx := o.ctx
+		run := qxRunCmd(ctx, stmt, readonly.PolicyDDL, func(f *data.Frame) tea.Msg {
+			return ui.ApplyFrameMsg{
+				Frame:    f,
+				Crumb:    "query",
+				NewTab:   true,
+				TabTitle: qxShortTitle(stmt),
+			}
 		})
+		return o, tea.Sequence(ui.CloseOverlay, run)
 	case "n", "esc", "ctrl+c", "q":
 		return o, ui.CloseOverlay
 	}

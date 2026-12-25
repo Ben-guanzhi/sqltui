@@ -271,8 +271,12 @@ and query/session responses then carry a `READONLY_SESSION_DISABLED` warning),
 a cost guard (`EXPLAIN` row threshold,
 `--allow-expensive`), opt-in PII redaction (`--redact pii`), and structured
 error codes with stable exit codes (1 usage/config, 2 rejected, 3 execution,
-4 timeout). `sqltui explain`, `lint`, `dialects` and `capabilities` round out
-the surface for offline analysis.
+4 timeout). Writes are opt-in per invocation: `--allow-write` admits DML and
+`--allow-ddl` admits schema statements, which skips the database-side
+read-only session and snapshot (`WRITE_POLICY_ACTIVE`) — file/RCE/lock and
+privilege statements stay rejected under every policy. `sqltui explain`,
+`lint`, `dialects` and `capabilities` round out the surface for offline
+analysis.
 
 ## Development
 

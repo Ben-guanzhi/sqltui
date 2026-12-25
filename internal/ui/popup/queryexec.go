@@ -23,6 +23,7 @@ import (
 	dbcore "github.com/LinPr/sqltui/internal/db/core"
 	"github.com/LinPr/sqltui/internal/guard"
 	"github.com/LinPr/sqltui/internal/query"
+	"github.com/LinPr/sqltui/internal/readonly"
 	"github.com/LinPr/sqltui/internal/theme"
 	"github.com/LinPr/sqltui/internal/ui"
 )
@@ -40,9 +41,9 @@ type qxExecInfo struct {
 // S-01：这里也是 TUI 唯一的语句执行收口——记录 query 任务（成功/取消/失败 +
 // 耗时），命令面板驱动的所有路径因此自动被覆盖。取消的判定沿用既有的
 // ctx.Err() 口径：语句没有自己的取消类型，context 取消即用户取消。
-func qxRun(ctx ui.AppContext, sqlText string) (*data.Frame, *qxExecInfo, bool, error, time.Duration) {
+func qxRun(ctx ui.AppContext, sqlText string, policy readonly.Policy) (*data.Frame, *qxExecInfo, bool, error, time.Duration) {
 	started := time.Now()
-	res, err := qxRunOnce(ctx, sqlText)
+	res, err := qxRunOnce(ctx, sqlText, policy)
 	outcome := "ok"
 	switch {
 	case err != nil && errors.Is(err, context.Canceled):
@@ -74,9 +75,14 @@ func frameRows(f *data.Frame) int {
 	return f.Columns[0].Len()
 }
 
-func qxRunOnce(ctx ui.AppContext, sqlText string) (qxRunOutcome, error) {
+// qxRunOnce runs sqlText under policy: live backends validate and execute
+// through guard.ExecuteGuardedPolicy (read-only default; the risk-confirmed
+// TUI path elevates to write/DDL). The embedded file-mode engine has no
+// persistent storage behind it — writes would only touch the in-memory copy —
+// so an elevated policy there is an honest error, not a silent success.
+func qxRunOnce(ctx ui.AppContext, sqlText string, policy readonly.Policy) (qxRunOutcome, error) {
 	if be := ctx.Backend(); be != nil {
-		res, err := guard.ExecuteGuarded(context.Background(), be, be.Kind(), sqlText)
+		res, err := guard.ExecuteGuardedPolicy(context.Background(), be, be.Kind(), sqlText, policy)
 		if err != nil {
 			return qxRunOutcome{}, err
 		}
@@ -94,6 +100,9 @@ func qxRunOnce(ctx ui.AppContext, sqlText string) (qxRunOutcome, error) {
 		return qxRunOutcome{info: &qxExecInfo{}}, nil
 	}
 	if eng := ctx.Engine(); eng != nil {
+		if policy != readonly.PolicyReadOnly {
+			return qxRunOutcome{}, fmt.Errorf("文件模式为只读视图：写语句需要数据库连接")
+		}
 		if err := guard.ValidateReadOnly("sqlite", sqlText); err != nil {
 			return qxRunOutcome{}, err
 		}
@@ -114,14 +123,14 @@ func qxRunOnce(ctx ui.AppContext, sqlText string) (qxRunOutcome, error) {
 //
 // 波 97（DataGrip 惯例）：耗时跟结果走——row-set 的页签标题带 `· Nms` 后缀，
 // DML 的 toast 带耗时。S-01 记录的是同一时钟，两处一致。
-func qxRunCmd(ctx ui.AppContext, sqlText string, onFrame func(*data.Frame) tea.Msg) tea.Cmd {
+func qxRunCmd(ctx ui.AppContext, sqlText string, policy readonly.Policy, onFrame func(*data.Frame) tea.Msg) tea.Cmd {
 	// A backend that answers one statement with several grids opens one tab per
 	// set; single-set engines keep the ordinary path below.
 	if mr, ok := ctx.Backend().(db.MultiRunner); ok {
-		return qxRunMultiCmd(ctx, mr, sqlText, onFrame)
+		return qxRunMultiCmd(ctx, mr, sqlText, policy, onFrame)
 	}
 	return func() tea.Msg {
-		frame, info, truncated, err, elapsed := qxRun(ctx, sqlText)
+		frame, info, truncated, err, elapsed := qxRun(ctx, sqlText, policy)
 		switch {
 		case err != nil:
 			return ui.ErrorMsg{Err: err}
@@ -278,14 +287,14 @@ func qxWarm(ctx ui.AppContext, tables ...string) {
 
 // qxRunMultiCmd runs a statement through the multi-capable backend and emits
 // one ApplyFrameMsg per result set in emission order (结果集 1/N ...).
-func qxRunMultiCmd(ctx ui.AppContext, mr db.MultiRunner, sqlText string, onFrame func(*data.Frame) tea.Msg) tea.Cmd {
+func qxRunMultiCmd(ctx ui.AppContext, mr db.MultiRunner, sqlText string, policy readonly.Policy, onFrame func(*data.Frame) tea.Msg) tea.Cmd {
 	return func() tea.Msg {
 		started := time.Now()
 		dialect := "postgres"
 		if b := ctx.Backend(); b != nil {
 			dialect = b.Kind()
 		}
-		if err := guard.ValidateReadOnly(dialect, sqlText); err != nil {
+		if err := guard.ValidatePolicy(dialect, sqlText, policy); err != nil {
 			return ui.ErrorMsg{Err: err}
 		}
 		sets, err := mr.RunMulti(context.Background(), sqlText)

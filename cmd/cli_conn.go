@@ -20,6 +20,7 @@ import (
 	"github.com/LinPr/sqltui/internal/db/postgresbe"
 	"github.com/LinPr/sqltui/internal/db/sqlitebe"
 	"github.com/LinPr/sqltui/internal/db/sqlserverbe"
+	"github.com/LinPr/sqltui/internal/readonly"
 	"github.com/LinPr/sqltui/internal/ui/dbmode"
 )
 
@@ -87,6 +88,18 @@ type cliConnection struct {
 	sqlite               string
 	dsn                  string
 	allowPlaintextSecret bool
+	// policy is the SQL statement policy this connection dials under: "" is
+	// the read-only default. --allow-write / --allow-ddl set it (query/session
+	// only), and it both widens guard validation and skips the database-side
+	// read-only session that would otherwise reject every write server-side.
+	policy readonly.Policy
+}
+
+// writesAllowed reports whether the caller opted into a statement policy at
+// or above DML. Read-only commands never set policy, so their behavior is
+// unchanged.
+func (c cliConnection) writesAllowed() bool {
+	return c.policy == readonly.PolicyWrite || c.policy == readonly.PolicyDDL
 }
 
 func normalizeDriverName(d string) string {
@@ -283,7 +296,7 @@ func (c cliConnection) connect() (db.Backend, string, func(), error) {
 		if err != nil {
 			return nil, "", func() {}, classifyConnectErrorScoped(err, rawDSN, parts.Password, maskedDSN)
 		}
-		if err := applySessionReadOnly("mysql", be); err != nil {
+		if err := c.setupRO("mysql", be); err != nil {
 			_ = be.Close()
 			return nil, "", func() {}, err
 		}
@@ -310,7 +323,7 @@ func (c cliConnection) connect() (db.Backend, string, func(), error) {
 			}
 			return nil, "", func() {}, classifyConnectError(err)
 		}
-		if err := applySessionReadOnly("sqlite", be); err != nil {
+		if err := c.setupRO("sqlite", be); err != nil {
 			_ = be.Close()
 			return nil, "", func() {}, err
 		}
@@ -336,7 +349,7 @@ func (c cliConnection) connect() (db.Backend, string, func(), error) {
 		if err != nil {
 			return nil, "", func() {}, classifyConnectErrorScoped(err, rawDSN, parts.Password, maskedDSN)
 		}
-		if err := applySessionReadOnly("postgres", be); err != nil {
+		if err := c.setupRO("postgres", be); err != nil {
 			_ = be.Close()
 			return nil, "", func() {}, err
 		}
@@ -362,7 +375,7 @@ func (c cliConnection) connect() (db.Backend, string, func(), error) {
 		if err != nil {
 			return nil, "", func() {}, classifyConnectErrorScoped(err, rawDSN, parts.Password, maskedDSN)
 		}
-		if err := applySessionReadOnly("sqlserver", be); err != nil {
+		if err := c.setupRO("sqlserver", be); err != nil {
 			_ = be.Close()
 			return nil, "", func() {}, err
 		}
@@ -423,11 +436,22 @@ func (c cliConnection) connect() (db.Backend, string, func(), error) {
 		}
 		return nil, "", func() {}, cliError(exitFailed, "连接 %s 失败: 未返回连接", c.engine)
 	}
-	if err := applySessionReadOnly(c.engine, be); err != nil {
+	if err := c.setupRO(c.engine, be); err != nil {
 		_ = be.Close()
 		return nil, "", func() {}, err
 	}
 	return be, ns, func() { _ = be.Close() }, nil
+}
+
+// setupRO applies the database-side read-only session unless the caller opted
+// into a write policy: a read-only transaction would reject every write
+// statement server-side. Read-only commands always take the session.
+func (c cliConnection) setupRO(engine string, be db.Backend) error {
+	if c.writesAllowed() {
+		sessionReadOnlyStates.Store(be, sessionReadOnlyWritePolicy)
+		return nil
+	}
+	return applySessionReadOnly(engine, be)
 }
 
 // scrubSecrets removes the raw DSN and password from an error message before
@@ -472,6 +496,11 @@ const (
 	sessionReadOnlyEnforced    sessionReadOnlyState = "enforced"
 	sessionReadOnlyDisabled    sessionReadOnlyState = "disabled"
 	sessionReadOnlyUnsupported sessionReadOnlyState = "unsupported"
+	// sessionReadOnlyWritePolicy marks a connection that deliberately skipped
+	// the database-side read-only session because the caller opted into
+	// --allow-write/--allow-ddl: the statement policy is the guard, not the
+	// session.
+	sessionReadOnlyWritePolicy sessionReadOnlyState = "write_policy"
 )
 
 var sessionReadOnlyStates sync.Map // db.Backend -> sessionReadOnlyState
@@ -509,6 +538,8 @@ func sessionReadOnlyWarnings(be db.Backend) []string {
 		return []string{"[READONLY_SESSION_DISABLED] " + SessionReadOnlyEnv + "=off：已跳过数据库会话级只读，仅剩 SQL 只读校验"}
 	case sessionReadOnlyUnsupported:
 		return []string{"[READONLY_SESSION_UNSUPPORTED] 当前引擎无会话级只读模式：仅依赖 SQL 只读校验与账号权限"}
+	case sessionReadOnlyWritePolicy:
+		return []string{"[WRITE_POLICY_ACTIVE] --allow-write/--allow-ddl：已按显式放行跳过数据库会话级只读与快照，语句按策略校验"}
 	}
 	return nil
 }

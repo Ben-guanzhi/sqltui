@@ -21,24 +21,37 @@ import (
 // entry point for user SQL.
 var knownDialects = map[string]bool{"mysql": true, "postgres": true, "sqlite": true, "sqlserver": true, "oracle": true}
 
-func ValidateReadOnly(dialect, sql string) error {
+// ValidatePolicy checks sql against dialect under an explicit statement
+// policy: the read-only default, PolicyWrite (--allow-write, DML) or PolicyDDL
+// (--allow-ddl, DML + schema). The unknown-dialect guard is shared: a plugin
+// reporting an unvalidated kind is rejected under every policy.
+func ValidatePolicy(dialect, sql string, policy readonly.Policy) error {
 	if !knownDialects[strings.ToLower(strings.TrimSpace(dialect))] {
-		// Fail closed: an unrecognized SQL dialect has no validated read-only
-		// grammar, so allowing arbitrary statements through would open a write
-		// path whenever a plugin reports an unknown kind.
+		// Fail closed: an unrecognized SQL dialect has no validated grammar,
+		// so allowing arbitrary statements through would open a write path
+		// whenever a plugin reports an unknown kind.
 		return fmt.Errorf("[SQL_REJECTED] unknown dialect %q for read-only validation", dialect)
 	}
-	if err := readonly.Validate(dialect, sql); err != nil {
+	if err := readonly.ValidateStmt(dialect, sql, policy); err != nil {
 		return fmt.Errorf("[SQL_REJECTED] %v", err)
 	}
 	return nil
 }
 
-func ExecuteGuarded(ctx context.Context, be db.Backend, dialect, sql string) (db.Result, error) {
+// ValidateReadOnly is ValidatePolicy under the read-only default.
+func ValidateReadOnly(dialect, sql string) error {
+	return ValidatePolicy(dialect, sql, readonly.PolicyReadOnly)
+}
+
+// ExecuteGuardedPolicy is ExecuteGuarded under an explicit statement policy.
+// Callers must only reach this with a policy the user opted into (--allow-write
+// / --allow-ddl or the TUI's risk-confirmation overlay); everything else stays
+// on ExecuteGuarded.
+func ExecuteGuardedPolicy(ctx context.Context, be db.Backend, dialect, sql string, policy readonly.Policy) (db.Result, error) {
 	if be == nil {
 		return db.Result{}, fmt.Errorf("no database backend")
 	}
-	if err := ValidateReadOnly(dialect, sql); err != nil {
+	if err := ValidatePolicy(dialect, sql, policy); err != nil {
 		return db.Result{}, err
 	}
 	if ctx != nil && ctx.Err() != nil {
@@ -53,6 +66,12 @@ func ExecuteGuarded(ctx context.Context, be db.Backend, dialect, sql string) (db
 		return cr.RunContext(ctx, sql)
 	}
 	return be.Run(sql)
+}
+
+// ExecuteGuarded is ExecuteGuardedPolicy under the read-only default: the
+// single execution entry for unconfirmed user SQL.
+func ExecuteGuarded(ctx context.Context, be db.Backend, dialect, sql string) (db.Result, error) {
+	return ExecuteGuardedPolicy(ctx, be, dialect, sql, readonly.PolicyReadOnly)
 }
 
 var (

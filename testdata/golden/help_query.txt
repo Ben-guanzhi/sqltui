@@ -16,8 +16,10 @@ Examples:
   sqltui query --sql - < query.sql
 
 Flags:
+      --allow-ddl                allow schema statements (CREATE/ALTER/DROP/TRUNCATE) in addition to DML
       --allow-expensive          allow queries exceeding the per-engine cost guard
       --allow-plaintext-secret   allow deprecated --dsn with a plaintext password
+      --allow-write              allow DML statements (INSERT/UPDATE/DELETE/REPLACE); disables the database read-only session
       --connect-timeout string   connection timeout, e.g. 10s (or SQLTUI_CONNECT_TIMEOUT)
       --deterministic            append primary-key ORDER BY when missing
       --driver sqltui engines    engine id from sqltui engines (mysql, postgres, sqlserver, oracle, sqlite)

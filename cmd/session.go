@@ -14,6 +14,7 @@ import (
 
 	"github.com/LinPr/sqltui/internal/db"
 	"github.com/LinPr/sqltui/internal/guard"
+	"github.com/LinPr/sqltui/internal/readonly"
 )
 
 type sessionFlagsT struct {
@@ -30,6 +31,8 @@ type sessionFlagsT struct {
 	maxRows              int
 	format               string
 	redact               string
+	allowWrite           bool
+	allowDDL             bool
 }
 
 var sessionFlags sessionFlagsT
@@ -45,10 +48,11 @@ type sessionTxBackend interface {
 // Canceler backend is asked to stop the in-flight statement and the caller
 // sees context.DeadlineExceeded (classified as TIMEOUT, exit 4). A backend
 // without Canceler stops waiting at the deadline; its own query timeout still
-// bounds the server-side statement.
-func runStatementWithTimeout(be db.Backend, dialect, sqlText string, timeout time.Duration) (db.Result, error) {
+// bounds the server-side statement. policy is the session's statement policy
+// (read-only default; --allow-write/--allow-ddl opt in per session start).
+func runStatementWithTimeout(be db.Backend, dialect, sqlText string, timeout time.Duration, policy readonly.Policy) (db.Result, error) {
 	if timeout <= 0 {
-		return guard.ExecuteGuarded(context.Background(), be, dialect, sqlText)
+		return guard.ExecuteGuardedPolicy(context.Background(), be, dialect, sqlText, policy)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -58,7 +62,7 @@ func runStatementWithTimeout(be db.Backend, dialect, sqlText string, timeout tim
 	}
 	ch := make(chan outcome, 1)
 	go func() {
-		res, err := guard.ExecuteGuarded(ctx, be, dialect, sqlText)
+		res, err := guard.ExecuteGuardedPolicy(ctx, be, dialect, sqlText, policy)
 		ch <- outcome{res: res, err: err}
 	}()
 	select {
@@ -101,6 +105,7 @@ type sessionResponse struct {
 	Warnings      []string          `json:"warnings,omitempty"`
 	Timing        *queryTiming      `json:"timing,omitempty"`
 	BytesEstimate int               `json:"bytes_estimate,omitempty"`
+	RowsAffected  int64             `json:"rows_affected,omitempty"`
 	Error         *sessionError     `json:"error,omitempty"`
 }
 
@@ -149,6 +154,7 @@ var sessionCmd = &cobra.Command{
 		}
 
 		conn := resolveCLIConnection(sessionFlags.driver, sessionFlags.engine, sessionFlags.sqlite, sessionFlags.dsn, sessionFlags.allowPlaintextSecret)
+		conn.policy = policyFromFlags(sessionFlags.allowWrite, sessionFlags.allowDDL)
 		connectStart := time.Now()
 		be, namespace, closeFn, err := conn.connect()
 		connectMs := time.Since(connectStart).Milliseconds()
@@ -157,12 +163,15 @@ var sessionCmd = &cobra.Command{
 		}
 		defer closeFn()
 
-		// Hold a read-only snapshot transaction when the engine can provide one.
-		// If it cannot, the session keeps working and reports NO_SNAPSHOT_ISOLATION.
+		// Hold a read-only snapshot transaction when the engine can provide one
+		// and the session is read-only: a read-only snapshot would reject every
+		// write statement server-side, so write sessions skip it and report
+		// NO_SNAPSHOT_ISOLATION. If the engine cannot provide one, the session
+		// keeps working and reports the same.
 		var snapTx *sql.Tx
 		var snapBackend sessionTxBackend
 		snapshotOK := false
-		if txb, ok := be.(sessionTxBackend); ok {
+		if txb, ok := be.(sessionTxBackend); ok && !conn.writesAllowed() {
 			switch conn.engine {
 			case "sqlite", "postgres", "mysql", "oracle":
 				sctx := context.Background()
@@ -242,16 +251,18 @@ var sessionCmd = &cobra.Command{
 					}
 					continue
 				}
-				if err := guard.ValidateReadOnly(conn.engine, sqlText); err != nil {
+				if err := guard.ValidatePolicy(conn.engine, sqlText, conn.policy); err != nil {
 					consecutive++
 					lastExit = exitRejected
-					writeSession(sessionResponse{OK: false, Error: &sessionError{Code: "SQL_REJECTED", ExitCode: exitRejected, Hint: "改写为只读 SQL", Message: err.Error(), Warnings: []string{"NO_SNAPSHOT_ISOLATION"}}})
+					writeSession(sessionResponse{OK: false, Error: &sessionError{Code: "SQL_REJECTED", ExitCode: exitRejected, Hint: hintForPolicy(conn.policy), Message: err.Error(), Warnings: []string{"NO_SNAPSHOT_ISOLATION"}}})
 					if consecutive >= maxErr {
 						return cliError(exitRejected, "[SQL_REJECTED] 连续错误达到上限")
 					}
 					continue
 				}
-				if isUnstablePagination(sqlText) {
+				// Unstable pagination describes read queries; write statements
+				// do not page (they are already restricted by their policy).
+				if conn.policy == readonly.PolicyReadOnly && isUnstablePagination(sqlText) {
 					consecutive++
 					lastExit = exitRejected
 					writeSession(sessionResponse{OK: false, Error: &sessionError{Code: "UNSTABLE_PAGINATION", ExitCode: exitRejected, Hint: "补 ORDER BY <唯一键>", Message: "分页查询缺少稳定排序"}})
@@ -274,7 +285,7 @@ var sessionCmd = &cobra.Command{
 						ecancel()
 					}
 				} else {
-					res, runErr = runStatementWithTimeout(be, conn.engine, sqlText, perStmtTimeout)
+					res, runErr = runStatementWithTimeout(be, conn.engine, sqlText, perStmtTimeout, conn.policy)
 				}
 				execMs := time.Since(stmtStart).Milliseconds()
 				if runErr != nil {
@@ -293,7 +304,15 @@ var sessionCmd = &cobra.Command{
 					continue
 				}
 				consecutive = 0
+				// DML/DDL under a write policy returns rows-affected instead of
+				// a row set: report it as an ok response with rows_affected.
 				if res.Frame == nil {
+					if res.Exec != nil && conn.writesAllowed() {
+						resp := sessionResponse{OK: true, RowsAffected: res.Exec.RowsAffected, ElapsedMs: execMs, SchemaVersion: "1"}
+						resp.Warnings = sessionReadOnlyWarnings(be)
+						writeSession(resp)
+						continue
+					}
 					writeSession(sessionResponse{OK: false, Error: &sessionError{Code: "QUERY_FAILED", ExitCode: exitFailed, Hint: "语句未返回结果集", Message: "语句未返回结果集"}})
 					continue
 				}
@@ -387,5 +406,7 @@ func init() {
 	f.IntVar(&sessionFlags.maxRows, "max-rows", defaultQueryMaxRows, "maximum rows per query (max 1000)")
 	f.StringVar(&sessionFlags.format, "format", "ndjson", "session output format (ndjson)")
 	f.StringVar(&sessionFlags.redact, "redact", "", "PII handling: off, pii (default: detect and warn only)")
+	f.BoolVar(&sessionFlags.allowWrite, "allow-write", false, "allow DML statements (INSERT/UPDATE/DELETE/REPLACE); disables the database read-only session and snapshot")
+	f.BoolVar(&sessionFlags.allowDDL, "allow-ddl", false, "allow schema statements (CREATE/ALTER/DROP/TRUNCATE) in addition to DML")
 	rootCmd.AddCommand(sessionCmd)
 }

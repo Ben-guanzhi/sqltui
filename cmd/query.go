@@ -45,6 +45,8 @@ type queryCLIFlags struct {
 	allowExpensive       bool
 	maxScanRows          int
 	redact               string
+	allowWrite           bool
+	allowDDL             bool
 }
 
 var queryFlags queryCLIFlags
@@ -123,19 +125,25 @@ var queryCmd = &cobra.Command{
 			sqlText = strings.TrimSpace(strings.TrimPrefix(string(raw), "\ufeff"))
 		}
 		conn := resolveCLIConnection(queryFlags.driver, queryFlags.engine, queryFlags.sqlite, queryFlags.dsn, queryFlags.allowPlaintextSecret)
-		if err := validateReadOnlySQLFor(conn.engine, sqlText); err != nil {
+		conn.policy = policyFromFlags(queryFlags.allowWrite, queryFlags.allowDDL)
+		if err := validateSQLPolicyFor(conn.engine, sqlText, conn.policy); err != nil {
 			return err
 		}
-		if isUnstablePagination(sqlText) {
-			return cliError(exitRejected, "[UNSTABLE_PAGINATION] 分页查询缺少 ORDER BY，请补 ORDER BY <唯一键> 后再执行")
-		}
-		if queryFlags.strict {
-			for _, w := range deterministicWarnings(sqlText) {
-				switch w {
-				case "[NONDETERMINISTIC_ORDER]":
-					return cliError(exitRejected, "[NONDETERMINISTIC_ORDER] --strict 要求 SELECT 带 ORDER BY")
-				case "[VOLATILE_FUNCTION]":
-					return cliError(exitRejected, "[VOLATILE_FUNCTION] --strict 拒绝易变函数，请改用确定性表达式或去掉 --strict")
+		// Read-only checks (determinism, pagination, cost) describe queries;
+		// writes are gated by their policy instead — cost only falls back to a
+		// plan scan for statements that still produce one (SQLite UPDATE).
+		if conn.policy == readonly.PolicyReadOnly {
+			if isUnstablePagination(sqlText) {
+				return cliError(exitRejected, "[UNSTABLE_PAGINATION] 分页查询缺少 ORDER BY，请补 ORDER BY <唯一键> 后再执行")
+			}
+			if queryFlags.strict {
+				for _, w := range deterministicWarnings(sqlText) {
+					switch w {
+					case "[NONDETERMINISTIC_ORDER]":
+						return cliError(exitRejected, "[NONDETERMINISTIC_ORDER] --strict 要求 SELECT 带 ORDER BY")
+					case "[VOLATILE_FUNCTION]":
+						return cliError(exitRejected, "[VOLATILE_FUNCTION] --strict 拒绝易变函数，请改用确定性表达式或去掉 --strict")
+					}
 				}
 			}
 		}
@@ -195,12 +203,16 @@ var queryCmd = &cobra.Command{
 			return err
 		}
 		start := time.Now()
-		res, err := guard.ExecuteGuarded(context.Background(), be, conn.engine, sqlText)
+		res, err := guard.ExecuteGuardedPolicy(context.Background(), be, conn.engine, sqlText, conn.policy)
 		elapsedMs := time.Since(start).Milliseconds()
 		if err != nil {
 			return classifyQueryError(err)
 		}
+		// A DML/DDL statement returns rows-affected instead of a row set.
 		if res.Frame == nil {
+			if res.Exec != nil {
+				return writeExecOutput(format, res.Exec.RowsAffected, elapsedMs)
+			}
 			return cliError(exitFailed, "查询失败: 语句未返回结果集")
 		}
 
@@ -339,6 +351,8 @@ func init() {
 	f.BoolVar(&queryFlags.allowExpensive, "allow-expensive", false, "allow queries exceeding the per-engine cost guard")
 	f.IntVar(&queryFlags.maxScanRows, "max-scan-rows", 10000, "SQLite fallback row limit for full table scans")
 	f.StringVar(&queryFlags.redact, "redact", "", "PII handling: off, pii (default: detect and warn only)")
+	f.BoolVar(&queryFlags.allowWrite, "allow-write", false, "allow DML statements (INSERT/UPDATE/DELETE/REPLACE); disables the database read-only session")
+	f.BoolVar(&queryFlags.allowDDL, "allow-ddl", false, "allow schema statements (CREATE/ALTER/DROP/TRUNCATE) in addition to DML")
 	rootCmd.AddCommand(queryCmd)
 }
 
@@ -498,6 +512,31 @@ var (
 	reSystemCatalog = regexp.MustCompile(`(?i)\b(information_schema|pg_catalog|performance_schema|sqlite_master|sqlite_schema|sqlite_temp_master)\b|(?:^|[^a-zA-Z0-9_])["` + "`" + `]?(mysql|sys)["` + "`" + `]?\s*\.`)
 )
 
+// policyFromFlags maps --allow-write/--allow-ddl onto the validator policy.
+// Both flags give PolicyDDL (a caller who may write DDL may also write DML).
+func policyFromFlags(allowWrite, allowDDL bool) readonly.Policy {
+	switch {
+	case allowDDL:
+		return readonly.PolicyDDL
+	case allowWrite:
+		return readonly.PolicyWrite
+	}
+	return readonly.PolicyReadOnly
+}
+
+// hintForPolicy is the agent-facing hint attached to a [SQL_REJECTED]
+// response: it tells the caller which explicit flag (if any) would widen the
+// statement class, and that file/RCE-class denials are never widenable.
+func hintForPolicy(p readonly.Policy) string {
+	switch p {
+	case readonly.PolicyWrite:
+		return "结构变更需 --allow-ddl；文件/程序访问、权限类拒绝不可放行"
+	case readonly.PolicyDDL:
+		return "文件/程序访问、权限类拒绝不可放行"
+	}
+	return "改写为只读 SQL（或用 --allow-write/--allow-ddl 显式放行）"
+}
+
 // validateReadOnlySQL enforces the headless CLI contract using the
 // dialect-aware readonly validator (defaulting to MySQL for legacy callers).
 func validateReadOnlySQL(stmt string) error {
@@ -505,6 +544,14 @@ func validateReadOnlySQL(stmt string) error {
 }
 
 func validateReadOnlySQLFor(dialect, stmt string) error {
+	return validateSQLPolicyFor(dialect, stmt, readonly.PolicyReadOnly)
+}
+
+// validateSQLPolicyFor is validateReadOnlySQLFor under an explicit policy:
+// structural checks and the system-catalog guard always run, then the
+// statement class gate follows the policy. Rejections carry the same
+// [SQL_REJECTED]-style exit code 2 as before.
+func validateSQLPolicyFor(dialect, stmt string, policy readonly.Policy) error {
 	if strings.TrimSpace(stmt) == "" {
 		return cliError(exitRejected, "SQL 被拒绝: SQL 不能为空")
 	}
@@ -515,8 +562,35 @@ func validateReadOnlySQLFor(dialect, stmt string) error {
 	if cat := reSystemCatalog.FindString(clean); cat != "" {
 		return cliError(exitRejected, "SQL 被拒绝: 禁止查询系统目录 %q，请使用 sqltui schema 查看结构；改写建议: 用 sqltui schema --driver <kind> 查看表结构", strings.TrimSpace(cat))
 	}
-	if err := readonly.Validate(dialect, stmt); err != nil {
-		return cliError(exitRejected, "SQL 被拒绝: %v；改写建议: 仅使用只读 SELECT/WITH/EXPLAIN/SHOW/DESCRIBE", err)
+	if err := readonly.ValidateStmt(dialect, stmt, policy); err != nil {
+		return cliError(exitRejected, "SQL 被拒绝: %v；改写建议: %s", err, hintForPolicy(policy))
+	}
+	return nil
+}
+
+// writeExecOutput reports rows-affected for a DML/DDL statement (no row set).
+// json/ndjson emit an object shaped like queryOutput with rows_affected so
+// agents parse it with the same schema; csv/table render one column of values.
+func writeExecOutput(format string, rowsAffected, elapsedMs int64) error {
+	switch format {
+	case "csv":
+		fmt.Printf("rows_affected\n%d\n", rowsAffected)
+		return nil
+	case "table":
+		fmt.Printf("rows_affected: %d (%dms)\n", rowsAffected, elapsedMs)
+		return nil
+	}
+	p := queryOutput{
+		Columns: []string{}, Rows: [][]any{}, RowCount: 0, Truncated: false,
+		ElapsedMs: elapsedMs, SchemaVersion: "1",
+	}
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(struct {
+		queryOutput
+		RowsAffected int64 `json:"rows_affected"`
+	}{p, rowsAffected}); err != nil {
+		return err
 	}
 	return nil
 }

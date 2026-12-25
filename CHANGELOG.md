@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- `query`/`session` 显式写入放行：`--allow-write`（DML）与 `--allow-ddl`（DML + 结构变更），默认仍为只读。`internal/readonly` 引入 `Policy` 与按策略分级的 deny 规则（DML/结构词按策略解锁，文件/RCE/锁/权限类任何策略下仍拒绝），`internal/guard` 增加 `ValidatePolicy`/`ExecuteGuardedPolicy`（`ValidateReadOnly`/`ExecuteGuarded` 为其只读默认）。放行时跳过数据库会话级只读与快照并返回 `[WRITE_POLICY_ACTIVE]`；写语句以 `rows_affected` 回执。TUI 编辑器按 `sqlrisk` 分级选策略：write 直接按写策略执行，destructive 仍需确认框，确认后按 DDL 策略执行；文件模式写入返回明确错误。
 - 错误码单一来源 `internal/errcode`：`go run ./tools/specgen`（`task docs`）生成 `docs/errors.md`、`AGENTS.md`、`SKILL.md`（模板 `docs/agent_spec.md.in`），CI 以 `TestGeneratedDocsInSync` 防漂移。
 - `SQLTUI_SESSION_READONLY=off` 会话级只读开关（默认开启）；关闭时 query/session 返回 `[READONLY_SESSION_DISABLED]` 告警，无会话级只读的引擎返回 `[READONLY_SESSION_UNSUPPORTED]`。
 - `doctor` 新增 `session_readonly`（`mode`/`engines`/`account_verified`）与 `degraded` 字段：未运行 `--live` 或探测跳过时给出明确降级提示。

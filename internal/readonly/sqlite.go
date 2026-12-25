@@ -3,21 +3,21 @@ package readonly
 // SQLite deny list. References (official docs):
 // - load_extension loads shared libraries: https://www.sqlite.org/c3ref/load_extension.html
 // - writefile/readfile fileio extension: https://www.sqlite.org/src/file/ext/misc/fileio.c
-// - ATTACH/DETACH/PRAGMA/VACUUM/REINDEX/ANALYZE: https://www.sqlite.org/lang.html
+// - ATTACH/DETACH/VACUUM/REINDEX/ANALYZE: https://www.sqlite.org/lang.html
 // - sqlite_master/sqlite_schema system catalogs: https://www.sqlite.org/schematab.html
-func checkSQLite(toks []token) error {
-	denied := map[string]string{
-		"LOAD_EXTENSION": "loads arbitrary shared library (RCE)", "WRITEFILE": "writes host file via fileio",
-		"READFILE": "reads host file via fileio", "EDIT": "interactive edit side effect",
-		"FTS3_TOKENIZER": "memory pointer disclosure", "PRAGMA": "session/file pragma",
-		"ATTACH": "attaches database file", "DETACH": "detaches database", "VACUUM": "maintenance write",
-		"REINDEX": "maintenance write", "ANALYZE": "maintenance write",
-		"SQLITE_MASTER": "system catalog access", "SQLITE_SCHEMA": "system catalog access",
-		"SQLITE_TEMP_MASTER": "system catalog access", "SQLITE_TEMP_SCHEMA": "system catalog access",
-		"RANDOM": "volatile/random function",
+// Rank 0 = forbidden under every policy; rank 1 = needs --allow-write,
+// rank 2 = needs --allow-ddl.
+func checkSQLite(toks []token, policy Policy) error {
+	denied := map[string]denyRule{
+		"LOAD_EXTENSION": rule("loads arbitrary shared library (RCE)"), "WRITEFILE": rule("writes host file via fileio"),
+		"READFILE": rule("reads host file via fileio"), "EDIT": rule("interactive edit side effect"),
+		"FTS3_TOKENIZER": rule("memory pointer disclosure"), "PRAGMA": rule("session/file pragma"),
+		"ATTACH": rule("attaches database file"), "DETACH": rule("detaches database"),
+		"VACUUM":  ddlRule("maintenance write"),
+		"REINDEX": ddlRule("maintenance write"), "ANALYZE": ddlRule("maintenance write"),
+		"SQLITE_MASTER": rule("system catalog access"), "SQLITE_SCHEMA": rule("system catalog access"),
+		"SQLITE_TEMP_MASTER": rule("system catalog access"), "SQLITE_TEMP_SCHEMA": rule("system catalog access"),
+		"RANDOM": rule("volatile/random function"),
 	}
-	if err := deniedAny(toks, denied); err != nil {
-		return err
-	}
-	return nil
+	return deniedAny(toks, denied, policy)
 }

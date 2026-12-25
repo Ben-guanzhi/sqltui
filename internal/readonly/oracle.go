@@ -6,16 +6,17 @@ package readonly
 // - DBMS_LOCK locks: https://docs.oracle.com/en/database/oracle/oracle-database/19/arpls/DBMS_LOCK.html
 // - Sequence NEXTVAL advances sequence: https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/CURRVAL-and-NEXTVAL.html
 // - SELECT FOR UPDATE locks rows: https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/SELECT.html
-func checkOracle(toks []token) error {
-	if err := deniedAny(toks, map[string]string{
-		"UTL_FILE": "server file read/write", "UTL_HTTP": "network request/SSRF", "UTL_INADDR": "network/DNS SSRF",
-		"UTL_SMTP": "network/mail side effect", "UTL_TCP": "network socket side effect",
-		"DBMS_XMLGEN": "dynamic SQL execution", "DBMS_LOCK": "lock side effect",
-		"DBMS_SCHEDULER": "job scheduling side effect", "DBMS_JOB": "job scheduling side effect",
-		"DBMS_PIPE": "IPC side effect", "DBMS_ALERT": "alert side effect", "DBMS_AQ": "queue write",
-		"DBMS_JAVA": "JVM/OS side effect", "DBMS_SQL": "dynamic SQL", "DBMS_LDAP": "directory/network side effect",
-		"NEXTVAL": "sequence advance (write)",
-	}); err != nil {
+// Rank 0 = forbidden under every policy; rank 1 = needs --allow-write.
+func checkOracle(toks []token, policy Policy) error {
+	if err := deniedAny(toks, map[string]denyRule{
+		"UTL_FILE": rule("server file read/write"), "UTL_HTTP": rule("network request/SSRF"), "UTL_INADDR": rule("network/DNS SSRF"),
+		"UTL_SMTP": rule("network/mail side effect"), "UTL_TCP": rule("network socket side effect"),
+		"DBMS_XMLGEN": rule("dynamic SQL execution"), "DBMS_LOCK": rule("lock side effect"),
+		"DBMS_SCHEDULER": rule("job scheduling side effect"), "DBMS_JOB": rule("job scheduling side effect"),
+		"DBMS_PIPE": rule("IPC side effect"), "DBMS_ALERT": rule("alert side effect"), "DBMS_AQ": rule("queue write"),
+		"DBMS_JAVA": rule("JVM/OS side effect"), "DBMS_SQL": rule("dynamic SQL"), "DBMS_LDAP": rule("directory/network side effect"),
+		"NEXTVAL": writeRule("sequence advance (write)"),
+	}, policy); err != nil {
 		return err
 	}
 	return nil

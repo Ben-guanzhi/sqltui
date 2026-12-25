@@ -74,6 +74,84 @@ func TestAdversarialPayloadsRejected(t *testing.T) {
 	}
 }
 
+func TestWritePolicyAllowsDMLOnly(t *testing.T) {
+	dml := []struct{ dialect, sql string }{
+		{"mysql", "UPDATE orders SET status = 'shipped' WHERE id = 3"},
+		{"mysql", "INSERT INTO orders (id, status) VALUES (1, 'new')"},
+		{"mysql", "DELETE FROM orders WHERE id = 3"},
+		{"postgres", "UPDATE t SET x = 1 WHERE id = 2"},
+		{"sqlite", "INSERT INTO t (id, v) VALUES (1, 'a')"},
+		{"sqlserver", "UPDATE TOP (10) t SET x = 1"},
+		{"oracle", "DELETE FROM t WHERE id = 1"},
+	}
+	for _, c := range dml {
+		if err := ValidateStmt(c.dialect, c.sql, PolicyWrite); err != nil {
+			t.Errorf("write policy rejected DML [%s] %q: %v", c.dialect, c.sql, err)
+		}
+		if err := ValidateStmt(c.dialect, c.sql, PolicyReadOnly); err == nil {
+			t.Errorf("read-only policy allowed DML [%s] %q", c.dialect, c.sql)
+		}
+	}
+
+	ddl := []struct{ dialect, sql string }{
+		{"mysql", "CREATE TABLE t (id INT PRIMARY KEY)"},
+		{"sqlite", "ALTER TABLE t ADD COLUMN c TEXT"},
+		{"postgres", "DROP TABLE t"},
+		{"sqlserver", "TRUNCATE TABLE t"},
+	}
+	for _, c := range ddl {
+		if err := ValidateStmt(c.dialect, c.sql, PolicyDDL); err != nil {
+			t.Errorf("ddl policy rejected DDL [%s] %q: %v", c.dialect, c.sql, err)
+		}
+		if err := ValidateStmt(c.dialect, c.sql, PolicyWrite); err == nil {
+			t.Errorf("write policy (no --allow-ddl) allowed DDL [%s] %q", c.dialect, c.sql)
+		}
+	}
+}
+
+func TestPolicyNeverRelaxesFileAndRCEDeny(t *testing.T) {
+	// Rank-0 deny entries stay forbidden under every policy: unlocking DML/DDL
+	// must not unlock file I/O, RCE, locks or privilege statements.
+	both := []Policy{PolicyWrite, PolicyDDL}
+	cases := []struct{ dialect, sql string }{
+		{"mysql", "SELECT load_file('/etc/passwd')"},
+		{"mysql", "SELECT 1 INTO OUTFILE '/tmp/x'"},
+		{"postgres", "COPY t TO '/tmp/x'"},
+		{"postgres", "SELECT pg_read_file('/etc/passwd')"},
+		{"sqlite", "ATTACH DATABASE '/tmp/x' AS x"},
+		{"sqlite", "SELECT writefile('/tmp/x', 'd')"},
+		{"oracle", "SELECT UTL_FILE.GET_LINE('x', 1) FROM dual"},
+		{"mysql", "GRANT ALL ON *.* TO 'u'@'%'"},
+	}
+	for _, p := range both {
+		for _, c := range cases {
+			if err := ValidateStmt(c.dialect, c.sql, p); err == nil {
+				t.Errorf("SECURITY: policy %s allowed %q", p, c.sql)
+			}
+		}
+	}
+}
+
+func TestPolicySelectIntoNeedsDDL(t *testing.T) {
+	// INSERT ... INTO is DML (write policy); SELECT ... INTO creates a table
+	// and must keep requiring the DDL policy.
+	if err := ValidateStmt("sqlserver", "INSERT INTO t (a) VALUES (1)", PolicyWrite); err != nil {
+		t.Errorf("INSERT INTO rejected under write: %v", err)
+	}
+	if err := ValidateStmt("sqlserver", "SELECT a INTO t2 FROM t", PolicyWrite); err == nil {
+		t.Error("SELECT INTO allowed without --allow-ddl")
+	}
+	if err := ValidateStmt("sqlserver", "SELECT a INTO t2 FROM t", PolicyDDL); err != nil {
+		t.Errorf("SELECT INTO rejected under ddl policy: %v", err)
+	}
+}
+
+func TestUnknownPolicyFailsClosed(t *testing.T) {
+	if err := ValidateStmt("mysql", "SELECT 1", Policy("exec")); err == nil {
+		t.Fatal("unknown policy must be rejected")
+	}
+}
+
 func TestFailClosedMalformed(t *testing.T) {
 	bad := []string{"", "   ", "SELECT (", "SELECT 'unterminated", "SELEC 1", "SELECT /* unterminated"}
 	for _, s := range bad {

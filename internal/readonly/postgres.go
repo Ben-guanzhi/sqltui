@@ -9,28 +9,29 @@ package readonly
 // - txid_current: https://www.postgresql.org/docs/current/functions-info.html
 // - advisory locks: https://www.postgresql.org/docs/current/functions-admin.html#FUNCTIONS-ADVISORY-LOCKS
 // - set_config: https://www.postgresql.org/docs/current/functions-admin.html#FUNCTIONS-SYSTEM-ADMIN
-// - dblink: https://www.postgresql.org/docs/current/contrib-dblink-function.html
+// - dblink: https://www.postgresql.org/docs/current/dblink-connect.html
 // - FOR UPDATE/SHARE: https://www.postgresql.org/docs/current/sql-select.html#SQL-FOR-UPDATE-SHARE
-func checkPostgres(toks []token) error {
-	denied := map[string]string{
-		"COPY":      "COPY TO/FROM file or PROGRAM executes I/O/RCE",
-		"LOAD_FILE": "server file read", "PG_READ_FILE": "server file read", "PG_READ_BINARY_FILE": "server file read",
-		"PG_LS_DIR": "server directory read", "PG_STAT_FILE": "server file stat",
-		"LO_EXPORT": "large object export to file", "LO_IMPORT": "large object import from file",
-		"LO_CREATE": "large object write", "LO_FROM_BYTEA": "large object write", "LO_UNLINK": "large object delete",
-		"LO_PUT": "large object write", "PG_SLEEP": "DoS via sleep", "PG_SLEEP_FOR": "DoS via sleep",
-		"PG_SLEEP_UNTIL": "DoS via sleep", "NEXTVAL": "sequence side effect (write)", "SETVAL": "sequence side effect (write)",
-		"TXID_CURRENT": "allocates transaction id", "TXID_CURRENT_IF_ASSIGNED": "transaction id side effect",
-		"PG_ADVISORY_LOCK": "advisory lock", "PG_ADVISORY_LOCK_SHARED": "advisory lock",
-		"PG_TRY_ADVISORY_LOCK": "advisory lock", "PG_TRY_ADVISORY_LOCK_SHARED": "advisory lock",
-		"SET_CONFIG": "mutates session config", "DBLINK": "remote SQL/SSRF", "DBLINK_EXEC": "remote SQL/write",
-		"DBLINK_CONNECT": "remote connection", "DBLINK_SEND_QUERY": "remote SQL", "PG_TERMINATE_BACKEND": "terminates sessions",
-		"PG_CANCEL_BACKEND": "cancels sessions", "PG_RELOAD_CONF": "server config side effect",
-		"PG_ROTATE_LOGFILE": "server file side effect", "PG_NOTIFY": "notification side effect",
-		"RANDOM": "volatile/random function", "GEN_RANDOM_UUID": "volatile function",
+// Rank 0 = forbidden under every policy; rank 1 = needs --allow-write.
+func checkPostgres(toks []token, policy Policy) error {
+	denied := map[string]denyRule{
+		"COPY":      rule("COPY TO/FROM file or PROGRAM executes I/O/RCE"),
+		"LOAD_FILE": rule("server file read"), "PG_READ_FILE": rule("server file read"), "PG_READ_BINARY_FILE": rule("server file read"),
+		"PG_LS_DIR": rule("server directory read"), "PG_STAT_FILE": rule("server file stat"),
+		"LO_EXPORT": rule("large object export to file"), "LO_IMPORT": rule("large object import from file"),
+		"LO_CREATE": rule("large object write"), "LO_FROM_BYTEA": rule("large object write"), "LO_UNLINK": rule("large object delete"),
+		"LO_PUT": rule("large object write"), "PG_SLEEP": rule("DoS via sleep"), "PG_SLEEP_FOR": rule("DoS via sleep"),
+		"PG_SLEEP_UNTIL": rule("DoS via sleep"),
+		"NEXTVAL":        rule("sequence side effect (write)"), "SETVAL": writeRule("sequence side effect (write)"),
+		"TXID_CURRENT": rule("allocates transaction id"), "TXID_CURRENT_IF_ASSIGNED": rule("transaction id side effect"),
+		"PG_ADVISORY_LOCK": rule("advisory lock"), "PG_ADVISORY_LOCK_SHARED": rule("advisory lock"),
+		"PG_TRY_ADVISORY_LOCK": rule("advisory lock"), "PG_TRY_ADVISORY_LOCK_SHARED": rule("advisory lock"),
+		"SET_CONFIG": writeRule("mutates session config"),
+		"DBLINK":     rule("remote SQL/SSRF"), "DBLINK_EXEC": rule("remote SQL/write"),
+		"DBLINK_CONNECT": rule("remote connection"), "DBLINK_SEND_QUERY": rule("remote SQL"),
+		"PG_TERMINATE_BACKEND": rule("terminates sessions"),
+		"PG_CANCEL_BACKEND":    rule("cancels sessions"), "PG_RELOAD_CONF": rule("server config side effect"),
+		"PG_ROTATE_LOGFILE": rule("server file side effect"), "PG_NOTIFY": rule("notification side effect"),
+		"RANDOM": rule("volatile/random function"), "GEN_RANDOM_UUID": rule("volatile function"),
 	}
-	if err := deniedAny(toks, denied); err != nil {
-		return err
-	}
-	return nil
+	return deniedAny(toks, denied, policy)
 }

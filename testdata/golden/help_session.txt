@@ -7,7 +7,9 @@ Examples:
   echo '{"op":"query","sql":"SELECT 1"}' | sqltui session --driver sqlite --sqlite app.db
 
 Flags:
+      --allow-ddl                    allow schema statements (CREATE/ALTER/DROP/TRUNCATE) in addition to DML
       --allow-plaintext-secret       allow deprecated --dsn with a plaintext password
+      --allow-write                  allow DML statements (INSERT/UPDATE/DELETE/REPLACE); disables the database read-only session and snapshot
       --connect-timeout string       connection timeout, e.g. 10s
       --driver sqltui engines        engine id from sqltui engines
       --dsn string                   deprecated: use SQLTUI_DSN_<ENGINE>; will be removed in v1.0

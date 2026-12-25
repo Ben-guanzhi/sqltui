@@ -12,6 +12,7 @@ import (
 	"github.com/LinPr/sqltui/internal/data"
 	"github.com/LinPr/sqltui/internal/db"
 	"github.com/LinPr/sqltui/internal/query"
+	"github.com/LinPr/sqltui/internal/readonly"
 	"github.com/LinPr/sqltui/internal/theme"
 	"github.com/LinPr/sqltui/internal/ui"
 )
@@ -301,7 +302,7 @@ func TestQxRunRouting(t *testing.T) {
 	// Backend frame result takes precedence over the engine.
 	be := &qxFakeBackend{res: db.Result{Frame: qxTestFrame()}}
 	ctx := &qxCtx{backend: be, base: "users"}
-	f, info, _, err, _ := qxRun(ctx, "SELECT 1")
+	f, info, _, err, _ := qxRun(ctx, "SELECT 1", readonly.PolicyReadOnly)
 	if err != nil || f == nil || info != nil {
 		t.Fatalf("backend frame: f=%v info=%v err=%v", f, info, err)
 	}
@@ -311,20 +312,20 @@ func TestQxRunRouting(t *testing.T) {
 
 	// Backend exec result.
 	be.res = db.Result{Exec: &db.ExecResult{RowsAffected: 7}}
-	f, info, _, err, _ = qxRun(ctx, "SELECT 1")
+	f, info, _, err, _ = qxRun(ctx, "SELECT 1", readonly.PolicyReadOnly)
 	if err != nil || f != nil || info == nil || info.rowsAffected != 7 {
 		t.Fatalf("backend exec: f=%v info=%+v err=%v", f, info, err)
 	}
 
 	// Backend error.
 	be.res, be.err = db.Result{}, errors.New("boom")
-	if _, _, _, err, _ := qxRun(ctx, "SELECT 1"); err == nil {
+	if _, _, _, err, _ := qxRun(ctx, "SELECT 1", readonly.PolicyReadOnly); err == nil {
 		t.Error("backend error not propagated")
 	}
 
 	// File mode routes to the engine.
 	file := qxFileCtx(t)
-	f, info, _, err, _ = qxRun(file, `SELECT * FROM "_" WHERE age > 1`)
+	f, info, _, err, _ = qxRun(file, `SELECT * FROM "_" WHERE age > 1`, readonly.PolicyReadOnly)
 	if err != nil || info != nil {
 		t.Fatalf("engine run: info=%v err=%v", info, err)
 	}
@@ -333,7 +334,7 @@ func TestQxRunRouting(t *testing.T) {
 	}
 
 	// Neither facility available.
-	if _, _, _, err, _ := qxRun(&qxCtx{}, "SELECT 1"); err == nil {
+	if _, _, _, err, _ := qxRun(&qxCtx{}, "SELECT 1", readonly.PolicyReadOnly); err == nil {
 		t.Error("expected error with no engine and no backend")
 	}
 }
@@ -344,18 +345,18 @@ func TestQxRunCmdMessages(t *testing.T) {
 		return ui.ApplyFrameMsg{Frame: f, Crumb: "x"}
 	}
 
-	msgs := qxDrain(qxRunCmd(file, `SELECT * FROM "_"`, onFrame))
+	msgs := qxDrain(qxRunCmd(file, `SELECT * FROM "_"`, readonly.PolicyReadOnly, onFrame))
 	if _, ok := qxFindMsg[ui.ApplyFrameMsg](msgs); !ok {
 		t.Errorf("frame result: got %v, want ApplyFrameMsg", msgs)
 	}
 
-	msgs = qxDrain(qxRunCmd(file, "SELECT nope FROM nowhere", onFrame))
+	msgs = qxDrain(qxRunCmd(file, "SELECT nope FROM nowhere", readonly.PolicyReadOnly, onFrame))
 	if _, ok := qxFindMsg[ui.ErrorMsg](msgs); !ok {
 		t.Errorf("bad sql: got %v, want ErrorMsg", msgs)
 	}
 
 	be := &qxFakeBackend{res: db.Result{Exec: &db.ExecResult{RowsAffected: 3}}}
-	msgs = qxDrain(qxRunCmd(&qxCtx{backend: be}, "SELECT 1", onFrame))
+	msgs = qxDrain(qxRunCmd(&qxCtx{backend: be}, "SELECT 1", readonly.PolicyReadOnly, onFrame))
 	toast, ok := qxFindMsg[ui.ToastMsg](msgs)
 	// 波 97：toast 带耗时后缀「· Nms」。
 	if !ok || !strings.HasPrefix(toast.Text, "3 rows affected · ") {
